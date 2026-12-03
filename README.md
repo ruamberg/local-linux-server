@@ -66,6 +66,8 @@ The memory goal is **releasing RAM between requests**. On a single 8 GB node, a 
 - **faasd** is a single Go binary running functions directly on **containerd**, with real scale-to-zero and a tiny footprint. It is the *actually* lean choice, and it still gives you functions + scale-to-zero — just without Kubernetes.
 
 > **Licensing note (accurate, not open-source):** faasd CE is **not** MIT/Apache. Only third-party *contributions* are MIT; OpenFaaS Ltd's own code is under a **personal-use EULA** (see the `faasd` `EULA.md`). Section 2.2 permits use "by an individual for personal, non-commercial projects" — which this homelab is. It is source-available but **not OSI open source**, with no warranty/support and no redistribution. Fine for this project; do not treat it as freely forkable.
+>
+> **Capacity limit:** faasd CE supports **up to 15 functions** and requires a stable internet connection. More than 15 → faasd-pro (paid). This homelab is well under that ceiling, but it's a hard limit to know about.
 
 **Trade-off (stated):** you lose the Kubernetes API/ecosystem (no `kubectl`, no Helm, no GitOps operators). For a one-box homelab sized to 8 GB, this is the right trade; deployments are driven by GitHub Actions + `faas-cli` instead of Flux.
 

@@ -16,21 +16,55 @@
 set -eu
 
 log() { printf '\n\033[1;34m==> %s\033[0m\n' "$*"; }
+fail() { printf '\033[1;31merror: %s\033[0m\n' "$*" >&2; exit 1; }
 
-log "Checking we are root (or have sudo)"
 if [ "$(id -u)" -ne 0 ]; then
-    echo "error: run this via sudo (e.g. 'sudo sh bootstrap-server.sh')" >&2
-    exit 1
+    fail "run via sudo (e.g. 'sudo sh bootstrap-server.sh')"
 fi
 
-log "Phase 3 — Firewall: deny inbound, allow SSH"
+# --- Phase 0: install everything FIRST (needs network), then harden. ---
+# This ordering avoids the "firewall blocks the package install that set it up"
+# trap. apt defaults to HTTP (80) mirrors.
+
+log "Phase 6 — Postgres (install before egress lockdown)"
 apt-get update
+apt-get install -y postgresql
+
+log "Phase 4 — faasd + containerd"
+# Install faasd CE via the official git-clone method (get.faasd.com is deprecated).
+# NOTE: faasd CE supports up to 15 functions and needs a stable internet connection.
+if command -v faasd >/dev/null 2>&1 || [ -d /var/lib/faasd ]; then
+    echo "faasd already present — skipping"
+else
+    echo "cloning faasd + running install.sh..."
+    if ! command -v git >/dev/null 2>&1; then
+        apt-get install -y git
+    fi
+    rm -rf /tmp/faasd
+    git clone --depth=1 https://github.com/openfaas/faasd /tmp/faasd
+    cd /tmp/faasd && ./hack/install.sh
+fi
+
+log "Phase 6 — Vector (logs/metrics shipper)"
+if command -v vector >/dev/null 2>&1; then
+    echo "vector already present — skipping"
+else
+    echo "installing vector..."
+    if ! curl --proto '=https' --tlsv1.2 -sSf https://sh.vector.dev -o /tmp/vector-install.sh; then
+        fail "vector installer download failed"
+    fi
+    bash /tmp/vector-install.sh
+fi
+
+# --- Phase 3: now harden the network (after installs succeeded). ---
+log "Phase 3 — Firewall: deny inbound, allow SSH"
 apt-get install -y ufw nftables
 ufw default deny incoming
 ufw allow ssh
 ufw --force enable
-# Egress allow-list (DNS 53, NTP 123, HTTP 80, HTTPS 443 out; established/related in)
-# NOTE: 80 is required — Ubuntu's default apt mirrors use HTTP.
+
+log "Phase 3 — Egress allow-list (DNS 53, NTP 123, HTTP 80, HTTPS 443, SSH 22 out)"
+# NOTE: 80 is required (apt HTTP mirrors); 443 (HTTPS/HCR); 22 (git over SSH).
 nft add table inet filter 2>/dev/null || true
 nft add chain inet filter out '{ type filter hook output priority 0 ; policy drop ; }' 2>/dev/null || true
 nft add rule inet filter out ct state established,related accept 2>/dev/null || true
@@ -38,40 +72,25 @@ nft add rule inet filter out udp dport 53 accept 2>/dev/null || true
 nft add rule inet filter out udp dport 123 accept 2>/dev/null || true
 nft add rule inet filter out tcp dport 80 accept 2>/dev/null || true
 nft add rule inet filter out tcp dport 443 accept 2>/dev/null || true
+nft add rule inet filter out tcp dport 22 accept 2>/dev/null || true
 
 log "Phase 3 — DNS (systemd-resolved)"
 systemctl enable --now systemd-resolved
 
-log "Phase 4 — faasd + containerd"
-# NOTE: confirm the install method against current faasd docs before relying on it.
-if command -v faasd >/dev/null 2>&1 || [ -d /var/lib/faasd ]; then
-    echo "faasd already present — skipping install"
-else
-    curl -sfL https://get.faasd.com | sh -s -
-fi
-systemctl enable --now faasd 2>/dev/null || true
-
-log "Phase 6 — Postgres (apps + logs/metrics DBs)"
-apt-get install -y postgresql
+# --- Enable services + finish ---
+log "Enable core services at boot + create databases"
 systemctl enable --now postgresql
+systemctl enable ssh 2>/dev/null || true
+
 sudo -u postgres psql -tc "SELECT 1 FROM pg_database WHERE datname='apps'" | grep -q 1 || \
     sudo -u postgres psql -c "CREATE DATABASE apps;"
 sudo -u postgres psql -tc "SELECT 1 FROM pg_database WHERE datname='logs'" | grep -q 1 || \
     sudo -u postgres psql -c "CREATE DATABASE logs;"
 
-log "Phase 6 — Vector → Postgres (logs/metrics shipper)"
-if command -v vector >/dev/null 2>&1; then
-    echo "vector already present — skipping install"
-else
-    curl --proto '=https' --tlsv1.2 -sSf https://sh.vector.dev | bash
-fi
-# TODO: drop a vector.toml here and enable the service once config is written.
-
-log "Enable core services at boot"
-systemctl enable ssh 2>/dev/null || true
-
 log "Done. Verify with:"
-echo "  sudo systemctl status faasd postgresql vector"
+echo "  sudo systemctl status faasd postgresql"
+echo "  command -v faasd vector"
 echo "  faas-cli list"
 echo
-echo "DEFERRED (run later, in order): Caddy (Phase 8), Cloudflare Tunnel (Phase 9), USB backup (Phase 10)."
+echo "DEFERRED (run later, in order): Caddy (8), Cloudflare Tunnel (9), USB backup (10)."
+echo "TODO: write vector.toml and enable the vector service."

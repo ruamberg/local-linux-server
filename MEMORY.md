@@ -34,7 +34,9 @@ Turn a **MacBook Pro 13" 2017 (A1708 / EMC 3164 / `MacBookPro14,1`)**, 8 GB RAM 
 
 ## 5. faasd licensing — important, get it right
 
-faasd CE is **not** MIT/Apache. Only third-party contributions are MIT; OpenFaaS Ltd's code is under a **personal-use EULA** (personal, non-commercial = OK for this homelab; source-available, no warranty/support/redistribution). Scale-to-zero **is** included in faasd/Edge (label `com.openfaas.scale.zero=true`, idler defaults 10m/5m).
+faasd CE is **not** MIT/Apache. Only third-party contributions are MIT; OpenFaaS Ltd's code is under a **personal-use EULA** (personal, non-commercial = OK for this homelab; source-available, no warranty/support/redistribution). Scale-to-zero **is** included (label `com.openfaas.scale.zero=true`, idler defaults 10m/5m).
+
+**Constraints to remember:** faasd CE → **max 15 functions**, needs stable internet. Install method is **`git clone https://github.com/openfaas/faasd && ./hack/install.sh`** (the old `get.faasd.com` is DEAD — don't use it).
 
 ## 5b. Install challenges actually hit (and solved)
 
