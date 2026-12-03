@@ -14,7 +14,7 @@ This folder explains every tool used in this project, one file per tool, written
 |---|------|-------------------|
 | 01 | `01-ubuntu-server.md` | The operating system — the foundation of everything |
 | 02 | `02-systemd.md` | How the server keeps its services running |
-| 03 | `03-mise.md` | How your own Mac gets the right tools |
+| 03 | `03-toolchain.md` | How your own Mac gets the right tools (Homebrew/pipx) |
 | 04 | `04-ansible.md` | How the server is configured automatically |
 | 05 | `05-containerd.md` | How containers actually run |
 | 06 | `06-faasd.md` | How functions run and "scale to zero" |

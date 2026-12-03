@@ -124,21 +124,21 @@ Two tools protect you from two different disasters.
 
 ---
 
-## Decision 8 — Your Mac (the control machine): mise + Ansible + faas-cli
+## Decision 8 — Your Mac (the control machine): toolchain + Ansible + faas-cli
 
 A few tools don't run on the server at all — they run on **your Mac** to *drive* the server:
 
-- **mise** pins the exact versions of your client tools, so every machine you work from matches.
+- **`scripts/mac/install-toolchain.sh`** installs your client tools (ansible, pgcli, faas-cli, sops, age) via Homebrew/pipx — one command, reproducible.
 - **Ansible** configures the server from code (install packages, create users, set up services) — reproducibly. Reinstall the box and one command rebuilds it.
 - **faas-cli** deploys your functions.
 
-**The beginner takeaway:** the server runs *services*; your Mac runs *tools that manage them*. `mise` is the toolbox, `Ansible` is the recipe book, `faas-cli` is the remote control.
+**The beginner takeaway:** the server runs *services*; your Mac runs *tools that manage them*. The install script is the toolbox, `Ansible` is the recipe book, `faas-cli` is the remote control.
 
 ---
 
 ## The whole picture, in one paragraph
 
-Ubuntu + systemd is the **foundation**. Ansible configures it from code, and mise keeps your client tools pinned. On top, faasd + containerd run **functions that scale to zero** — the memory-saving heart of the project. Postgres is the durable store, fed by Vector for logs and metrics. GitHub + Actions build and store your code, the server pulls it and faas-cli deploys — **push-to-deploy**, with no CI running on the box. Caddy + Cloudflare Tunnel expose apps safely (added last, hardened with Cloudflare Access), while ufw/nftables keeps the box **closed** and admin is **LAN-only**. restic backs it up off-box (optional), and sops/age keeps secrets out of Git.
+Ubuntu + systemd is the **foundation**. Ansible configures it from code, and `scripts/mac/install-toolchain.sh` keeps your client tools installed. On top, faasd + containerd run **functions that scale to zero** — the memory-saving heart of the project. Postgres is the durable store, fed by Vector for logs and metrics. GitHub + Actions build and store your code, the server pulls it and faas-cli deploys — **push-to-deploy**, with no CI running on the box. Caddy + Cloudflare Tunnel expose apps safely (added last, hardened with Cloudflare Access), while ufw/nftables keeps the box **closed** and admin is **LAN-only**. restic backs it up off-box (optional), and sops/age keeps secrets out of Git.
 
 **Read that paragraph twice.** Once it makes sense, you understand the whole architecture.
 
@@ -151,7 +151,7 @@ Ubuntu + systemd is the **foundation**. Ansible configures it from code, and mis
 ```mermaid
 graph TD
     subgraph MAC["Your Mac (control machine)"]
-        MISE[mise]
+        BREW[install-toolchain.sh]
         CLI[faas-cli]
         ANS[Ansible]
         SOPS[sops + age]
@@ -167,8 +167,8 @@ graph TD
         RES[restic]
         FW[ufw/nftables]
     end
-    MISE -->|installs| CLI
-    MISE -->|installs| ANS
+    BREW -->|installs| CLI
+    BREW -->|installs| ANS
     ANS -->|SSH, configures| SD
     SOPS -->|encrypts secrets for| ANS
     SD -->|runs| FAASD
@@ -230,7 +230,7 @@ graph LR
 |---|------|------|---------------|
 | 01 | Ubuntu Server | `tools/01-ubuntu-server.md` | The operating system |
 | 02 | systemd | `tools/02-systemd.md` | Keeps services running |
-| 03 | mise | `tools/03-mise.md` | Pins your client tools |
+| 03 | Toolchain | `tools/03-toolchain.md` | Installs your client tools (Homebrew/pipx) |
 | 04 | Ansible | `tools/04-ansible.md` | Provisions the server from code |
 | 05 | containerd | `tools/05-containerd.md` | Runs containers (no Docker) |
 | 06 | faasd | `tools/06-faasd.md` | Runs functions, scales to zero |

@@ -30,7 +30,7 @@ id_rsa
 ansible/vault-pass
 vault-pass
 
-# --- Terraform / OpenTofu state (contains secrets, may hold infra) ---
+# --- IaC state (contains secrets; kept as a guard even though no tool uses it yet) ---
 *.tfstate
 *.tfstate.*
 .terraform/

@@ -22,7 +22,7 @@ Turn a **MacBook Pro 13" 2017 (A1708 / EMC 3164 / `MacBookPro14,1`)**, 8 GB RAM 
   - Cost: $0 for personal use; watch ~$12/mo Actions compute (private) and 500 MB GHCR storage.
 - **Postgres** = bare `postgres` via systemd (no CNPG, which required K8s). Used for app data **and** logs/metrics.
 - **Vector** ships logs/metrics → Postgres (kept, with **short retention**).
-- Toolchain on the control machine: **mise** + **Ansible** + **faas-cli** + **sops/age**. No OpenTofu for host config.
+- Toolchain on the control machine: **Ansible** + **faas-cli** + **pgcli** + **sops/age**, all installed via **Homebrew/pipx** (`scripts/mac/install-toolchain.sh`). **mise was removed** (its registry names/uv friction weren't worth it for these Python/CLI tools). Host config is Ansible-only.
 - **Networking:** ufw/nftables (deny inbound, egress allow-list), Caddy + Cloudflare Tunnel for public exposure (both **deferred to the end**).
 - **No Tailscale/WireGuard** — admin is LAN-only; the Cloudflare tunnel is the *only* tunnel, and it's for public apps, not admin.
 
@@ -45,7 +45,7 @@ These happened during the real install — document them so the next run (or a r
 - **`dhclient` not installed + hangs** — don't bother with `dhclient`; Ubuntu's **netplan** does DHCP (and it's the tool to use).
 - **Netplan files must be `chmod 600`** or `netplan apply` warns (they contain the Wi-Fi password).
 - **Console font too small / no editor** — `sudo dpkg-reconfigure console-setup` or `setfont` to enlarge. Settled by SSHing from the Mac instead (Mac terminal is resizable).
-- **Backlight:** kernel logs `i915 ... Skipping intel_backlight registration`, but `acpi_video0` is the *working* control. Manual `echo 0 > /sys/class/backlight/acpi_video0/brightness` blanks it; `scripts/brightness.sh` wraps this. Runtime-only (resets on boot).
+- **Backlight:** kernel logs `i915 ... Skipping intel_backlight registration`, but `acpi_video0` is the *working* control. Manual `echo 0 > /sys/class/backlight/acpi_video0/brightness` blanks it; `scripts/server/brightness.sh` wraps this. Runtime-only (resets on boot).
 - **SSH password-auth "comes back"** — cloud-init writes `50-cloud-init.conf` with `PasswordAuthentication yes`, overriding the hardening. Fix with a `99-hardening.conf` drop-in + editing `50-cloud-init.conf` to `no` + `KbdInteractiveAuthentication no`. Verify with `sudo sshd -T | grep passwordauthentication` (must show `no`). Now **key-only**.
 - **Timezone** set to `Etc/GMT-1` (UTC+1 fixed, no DST).
 - **No LUKS** (no auto-unlock on pre-T2 hardware; breaks unattended reboot).
@@ -55,7 +55,7 @@ These happened during the real install — document them so the next run (or a r
 
 - **Vector** kept (logs/metrics short retention). If it becomes heavy, revisit SQL-over-logs vs `journalctl`.
 - **LUKS** was explicitly skipped (no auto-unlock on pre-T2; breaks unattended reboot).
-- **Screen-blank automation** was attempted and reverted (udev lid match didn't fire); manual brightness via `scripts/brightness.sh` works.
+- **Screen-blank automation** was attempted and reverted (udev lid match didn't fire); manual brightness via `scripts/server/brightness.sh` works.
 - **Static vs DHCP-reserved IP** — leaning router reservation over static-in-netplan (safer, no collisions).
 - Timezone set to **Etc/GMT-1** (UTC+1 fixed, no DST). Timezone default in `ansible/roles/base` still says `America/Sao_Paulo` — needs updating if it matters.
 
@@ -67,7 +67,6 @@ README.md         # the source-of-truth doc + "keep docs in sync" rule
 TASKS.md          # phased plan (11 phases)
 UBUNTU-INSTALL.md # standalone install guide
 MEMORY.md         # this file
-mise.toml         # client toolchain
 ansible/          # roles: base, network, faasd, postgres, vector, cloudflared, backup
 tools/            # INTRO.md, TOOLS.md + 15 numbered per-tool docs (01-15)
 scripts/          # brightness.sh, battery.sh

@@ -10,7 +10,7 @@ It's how you turn a freshly-installed Ubuntu box into a configured server, repea
 
 - Installs and configures all host-level pieces: users, SSH hardening, firewall, DNS, packages.
 - Sets up each service as a `systemd` unit (see `systemd.md`).
-- Replaces the earlier idea of using OpenTofu for host config (OpenTofu has no native way to manage users/ufw/packages — Ansible does).
+- Configures users, ufw, packages, and systemd units — the things a config-management tool (not OpenTofu/Terraform) is built for.
 
 ## Key concepts
 

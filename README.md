@@ -2,7 +2,7 @@
 
 Transform a MacBook Pro 13" 2017 (A1708, 8GB RAM / 128GB SSD) into a local Linux server for running self-hosted **functions** (scale-to-zero, minimal idle memory), a Postgres database, Git-driven CI/CD, and a locked-down local network with optional public exposure via Cloudflare Tunnel.
 
-This repo is the **single source of truth** for the server: shell scripts, Ansible playbooks, mise tooling, and everything else deployed to the box.
+This repo is the **single source of truth** for the server: shell scripts, Ansible playbooks, and everything else deployed to the box.
 
 > **Keep docs in sync:** whenever you change a technology/architecture decision in this README (or in `GOALS.md` / `TASKS.md`), update the corresponding docs under `tools/` too — add/edit/remove the relevant `tools/*.md` file, and reflect the change in `tools/TOOLS.md` and `tools/INTRO.md` if the reading order or connections shift.
 
@@ -39,7 +39,7 @@ This repo is the **single source of truth** for the server: shell scripts, Ansib
 |---------|--------|-----|
 | OS | **Ubuntu Server LTS (24.04)** (stock, unmodified) | No T2 → plain install works out of the box |
 | Host provisioning | **cloud-init/autoinstall + Ansible** | Native users/ufw/packages handling; no provider hacks |
-| Runtime/version manager | **mise** | Declarative, single tool for toolchains (faas-cli, tofu, pgcli, etc.) |
+| Toolchain install | **Homebrew + pipx** (`scripts/mac/install-toolchain.sh`) | One script installs ansible, pgcli, faas-cli, age, sops on the control machine |
 | Functions | **faasd** (OpenFaaS container-native) | Single Go binary on containerd; real scale-to-zero; leaner than any K8s option on 8 GB |
 | Postgres | **bare `postgres` via systemd** | No CNPG operator (that required K8s); simplest, smallest, most controllable on one box |
 | Logs/metrics shipping | **Vector** → Postgres | Shipper for the "logs/metrics in Postgres" goal |
@@ -136,12 +136,13 @@ Key points:
 ├── GOALS.md             # project goals
 ├── TASKS.md             # step-by-step implementation plan
 ├── UBUNTU-INSTALL.md    # standalone Ubuntu install guide
-├── mise.toml            # mise toolchain (faas-cli, pgcli, etc.)
 ├── ansible/             # host provisioning (users, ufw, packages, services)
 ├── tools/               # beginner docs + TOOLS.md + INTRO.md (one file per tool)
 ├── faasd/               # faasd deploy manifests / function configs (stack.yml)
 ├── functions/           # function source + build configs (Go/Node)
-├── scripts/             # *.sh provisioning/bootstrap helpers
+├── scripts/
+│   ├── mac/             # control-machine scripts (install-toolchain.sh)
+│   └── server/          # server scripts (bootstrap, brightness, battery, enable-services)
 └── docs/                # runbooks, decisions
 ```
 
@@ -155,7 +156,7 @@ Key points:
 # 0. (No T2 hardware gate — this is a 2017 model; plain Ubuntu installs directly.)
 
 # 1. Install toolchain (on your control machine)
-mise install
+sh scripts/mac/install-toolchain.sh
 
 # 2. Provision the host (Ansible)
 ansible-playbook -i hosts.yml ansible/site.yml
