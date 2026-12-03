@@ -81,8 +81,13 @@ all:
 # on the Mac — this SSHes INTO the server and applies config there
 cd /Users/ruamberg/dev/linux-server
 ansible-playbook --syntax-check ansible/site.yml
-ansible-playbook -i ansible/hosts.yml ansible/site.yml
+
+# apply — add --ask-become-pass (-K) because the user needs a sudo password
+# (unless you've granted passwordless sudo to the ansible user)
+ansible-playbook -i ansible/hosts.yml ansible/site.yml --ask-become-pass
 ```
+
+> **Why `--ask-become-pass`:** `ansible_become: true` makes every task escalate to sudo. If the ansible user isn't a *passwordless* sudoer, Ansible fails with `Missing sudo password`. The `-K` flag prompts for it interactively. (Alternative: grant `NOPASSWD` sudo, but avoid storing `ansible_become_password` in plaintext in a public repo.)
 
 > The roles are **stubs** right now. Each phase below = "fill in the role, re-run the playbook." The effect lands **on the server**.
 

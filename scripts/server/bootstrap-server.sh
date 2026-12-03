@@ -29,12 +29,14 @@ apt-get install -y ufw nftables
 ufw default deny incoming
 ufw allow ssh
 ufw --force enable
-# Egress allow-list (DNS 53, NTP 123, HTTPS 443 out; established/related in)
+# Egress allow-list (DNS 53, NTP 123, HTTP 80, HTTPS 443 out; established/related in)
+# NOTE: 80 is required — Ubuntu's default apt mirrors use HTTP.
 nft add table inet filter 2>/dev/null || true
 nft add chain inet filter out '{ type filter hook output priority 0 ; policy drop ; }' 2>/dev/null || true
 nft add rule inet filter out ct state established,related accept 2>/dev/null || true
 nft add rule inet filter out udp dport 53 accept 2>/dev/null || true
 nft add rule inet filter out udp dport 123 accept 2>/dev/null || true
+nft add rule inet filter out tcp dport 80 accept 2>/dev/null || true
 nft add rule inet filter out tcp dport 443 accept 2>/dev/null || true
 
 log "Phase 3 — DNS (systemd-resolved)"

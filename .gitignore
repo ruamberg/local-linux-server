@@ -29,6 +29,7 @@ id_rsa
 .ansible/
 ansible/vault-pass
 vault-pass
+ansible/hosts.yml
 
 # --- IaC state (contains secrets; kept as a guard even though no tool uses it yet) ---
 *.tfstate

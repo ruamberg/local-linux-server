@@ -50,6 +50,7 @@ These happened during the real install — document them so the next run (or a r
 - **Timezone** set to `Etc/GMT-1` (UTC+1 fixed, no DST).
 - **No LUKS** (no auto-unlock on pre-T2 hardware; breaks unattended reboot).
 - **`su` fails** by design (root is locked); use `sudo`.
+- **Ansible `Missing sudo password`** — `ansible_become: true` forces sudo, but the ansible user isn't a passwordless sudoer. Fix: run `ansible-playbook ... --ask-become-pass` (or grant `NOPASSWD` sudo). Do **not** hardcode `ansible_become_password` in a public repo.
 
 ## 6. Open todos / unsettled items
 
