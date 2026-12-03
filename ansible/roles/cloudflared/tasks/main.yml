@@ -1,0 +1,6 @@
+---
+# Cloudflare Tunnel (TASKS.md Phase 9). Stub.
+# Scope: cloudflared service, public-domain mapping, Cloudflare Access hardening, no inbound ports.
+- name: cloudflared role placeholder
+  ansible.builtin.debug:
+    msg: "cloudflared role not yet implemented — see TASKS.md Phase 9"

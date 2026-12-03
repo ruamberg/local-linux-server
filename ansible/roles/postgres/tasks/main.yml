@@ -1,0 +1,7 @@
+---
+# Postgres via systemd (TASKS.md Phase 6). Stub.
+# Scope: memory-tuned postgres, app DB + logs/metrics DB, partitioning/TimescaleDB,
+#   retention (drop old partitions/WAL).
+- name: postgres role placeholder
+  ansible.builtin.debug:
+    msg: "postgres role not yet implemented — see TASKS.md Phase 6"

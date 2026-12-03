@@ -1,0 +1,7 @@
+---
+# faasd (TASKS.md Phase 4). Stub.
+# Scope: faasd on containerd, scale-to-zero (com.openfaas.scale.zero=true),
+#   faas-idler inactivity/reconcile tuning, gateway probe config, gVisor opt-in.
+- name: faasd role placeholder
+  ansible.builtin.debug:
+    msg: "faasd role not yet implemented — see TASKS.md Phase 4"

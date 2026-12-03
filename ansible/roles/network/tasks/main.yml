@@ -1,0 +1,10 @@
+---
+# Network security (TASKS.md Phase 3).
+# Stub — fill in once Phase 3 is reached. Scope:
+#   - ufw deny inbound + nftables egress allow-list (DNS 53, NTP 123, HTTPS 443)
+#   - systemd-resolved internal resolver + upstream forwarding (DoT optional)
+#   - per-service unprivileged users + restricted egress
+#   - admin access is LAN-only (SSH); no VPN/Tailscale
+- name: network role placeholder
+  ansible.builtin.debug:
+    msg: "network role not yet implemented — see TASKS.md Phase 3"

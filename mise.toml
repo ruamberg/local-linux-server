@@ -1,0 +1,10 @@
+# Toolchain for linux-server (installed on the control machine, not the server).
+# Run `mise install` to provision everything pinned here.
+
+[tools]
+ansible = "latest"      # host provisioning
+faas-cli = "latest"     # deploy/tune faasd functions
+opentofu = "latest"     # only if OpenTofu is used (GitHub resources); see TASKS.md
+pgcli = "latest"        # Postgres client (apps + logs/metrics)
+age = "latest"          # secrets encryption (with sops)
+sops = "latest"         # secret rotation/encryption

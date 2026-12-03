@@ -1,0 +1,17 @@
+---
+# Top-level playbook: provisions the linux-server host.
+# Run: ansible-playbook -i hosts.yml site.yml
+# Each role is a stub to be filled in per TASKS.md phases.
+
+- name: Provision linux-server host
+  hosts: server
+  become: true
+
+  roles:
+    - base        # users, ssh, timezone, ntp, hostname, unattended-upgrades
+    - network     # ufw/nftables, systemd-resolved
+    - faasd       # faasd on containerd
+    - postgres    # postgres via systemd
+    - vector      # logs/metrics shipper -> postgres
+    - cloudflared # cloudflare tunnel
+    - backup      # restic to external disk

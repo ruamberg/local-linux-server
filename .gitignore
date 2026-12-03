@@ -1,0 +1,57 @@
+# --- Sensitive / secret material (NEVER commit) ---
+# sops/age encrypted or plaintext secrets, keys, credentials
+*.enc
+*secrets*.yaml
+*secrets*.yml
+secrets.yaml
+secrets.yml
+secrets/
+*.age
+age.txt
+key.txt
+*.key
+*.pem
+*.crt.private
+id_ed25519
+id_rsa
+*.ppk
+
+# Environment / credential files
+.env
+.env.*
+!.env.example
+*.tfvars
+*.tfvars.json
+
+# --- Ansible ---
+# Ansible vault / retry artifacts
+*.retry
+.ansible/
+ansible/vault-pass
+vault-pass
+
+# --- Terraform / OpenTofu state (contains secrets, may hold infra) ---
+*.tfstate
+*.tfstate.*
+.terraform/
+.tofu/
+*.tfplan
+.tfvars
+.terraform.lock.hcl
+
+# --- Backup / dump files (data we must not leak or bloat the repo with) ---
+*.dump
+*.sql
+*.sql.gz
+*.bak
+*.backup
+backups/
+
+# --- OS / editor / misc ---
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
+.vscode/
+.idea/

@@ -1,0 +1,50 @@
+---
+# Base host config (TASKS.md Phases 1-2).
+# Security-relevant: key-only SSH, no root login, unattended-upgrades.
+
+- name: Install base packages
+  ansible.builtin.apt:
+    name:
+      - unattended-upgrades
+      - curl
+      - ufw
+      - nftables
+      - systemd-resolved
+    state: present
+    update_cache: true
+
+- name: Set timezone
+  community.general.timezone:
+    name: "{{ timezone | default('UTC') }}"
+
+- name: Enable timesyncd (NTP)
+  ansible.builtin.systemd:
+    name: systemd-timesyncd
+    enabled: true
+    state: started
+
+- name: Harden SSH — disable password + root login
+  ansible.builtin.lineinfile:
+    path: /etc/ssh/sshd_config
+    regexp: "{{ item.regexp }}"
+    line: "{{ item.line }}"
+  loop:
+    - { regexp: '^#?PasswordAuthentication', line: 'PasswordAuthentication no' }
+    - { regexp: '^#?PermitRootLogin', line: 'PermitRootLogin no' }
+  notify: restart sshd
+
+- name: Enable unattended-upgrades (security only)
+  ansible.builtin.apt:
+    name: unattended-upgrades
+    state: present
+
+# TODO (TASKS.md Phase 1): lid-closed / HandleLidSwitch, mbpfan thermals,
+# auto power-on (RTC). These are hardware-specific and belong here once the
+# stock Ubuntu install (a 2017 A1708, no T2 chip) is verified bootable.
+
+- name: Ensure a deploy user exists
+  ansible.builtin.user:
+    name: deploy
+    shell: /bin/bash
+    groups: sudo
+    append: true

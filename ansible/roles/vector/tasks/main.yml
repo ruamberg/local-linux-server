@@ -1,0 +1,6 @@
+---
+# Vector -> Postgres (TASKS.md Phase 6). Stub.
+# Scope: tail journald/faasd logs, scrape metrics, sink to Postgres.
+- name: vector role placeholder
+  ansible.builtin.debug:
+    msg: "vector role not yet implemented — see TASKS.md Phase 6"

@@ -1,0 +1,6 @@
+---
+# restic backups to external/offsite (TASKS.md Phase 10, optional). Stub.
+# Scope: restic + spare USB disk, Postgres dumps, tested restore.
+- name: backup role placeholder
+  ansible.builtin.debug:
+    msg: "backup role not yet implemented — see TASKS.md Phase 10"
