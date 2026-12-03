@@ -51,8 +51,8 @@ if command -v vector >/dev/null 2>&1; then
 else
     echo "adding Vector apt repo + installing..."
     apt-get install -y curl gnupg
-    # Vector's official Debian/Ubuntu repo (Datadog's apt hosting).
-    curl -1sLf 'https://repositories.timber.io/public/vector/cfg/setup/bash.deb.sh' | bash
+    # Vector's official repo installer (adds the repo + runs apt-get update).
+    bash -c "$(curl -1sLf https://setup.vector.dev)"
     apt-get install -y vector
 fi
 
