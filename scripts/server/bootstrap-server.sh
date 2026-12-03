@@ -57,10 +57,11 @@ else
 fi
 
 # --- Phase 3: now harden the network (after installs succeeded). ---
-log "Phase 3 — Firewall: deny inbound, allow SSH"
+log "Phase 3 — Firewall: deny inbound, allow SSH + faasd gateway"
 apt-get install -y ufw nftables
 ufw default deny incoming
 ufw allow ssh
+ufw allow 8080     # faasd gateway — needed for faas-cli (from the Mac) to reach it
 ufw --force enable
 
 log "Phase 3 — Egress allow-list (DNS 53, NTP 123, HTTP 80, HTTPS 443, SSH 22 out)"
@@ -87,10 +88,16 @@ sudo -u postgres psql -tc "SELECT 1 FROM pg_database WHERE datname='apps'" | gre
 sudo -u postgres psql -tc "SELECT 1 FROM pg_database WHERE datname='logs'" | grep -q 1 || \
     sudo -u postgres psql -c "CREATE DATABASE logs;"
 
-log "Done. Verify with:"
+log "Done. Verify ON THE SERVER with:"
 echo "  sudo systemctl status faasd postgresql"
 echo "  command -v faasd vector"
+echo
+echo "Verify FROM YOUR MAC (control machine):"
+echo "  curl -sI http://<server-ip>:8080/healthz"
+echo "  export OPENFAAS_URL=http://<server-ip>:8080"
+echo "  cat /var/lib/faasd/secrets/basic-auth-password   # on server, for the admin password"
+echo "  faas-cli login --username admin --password-stdin"
 echo "  faas-cli list"
 echo
 echo "DEFERRED (run later, in order): Caddy (8), Cloudflare Tunnel (9), USB backup (10)."
-echo "TODO: write vector.toml and enable the vector service."
+echo "TODO: write vector.toml and enable the vector service (Vector is installed but NOT configured)."
