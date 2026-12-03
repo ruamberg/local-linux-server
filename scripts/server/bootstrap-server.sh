@@ -45,15 +45,15 @@ else
     cd /tmp/faasd && ./hack/install.sh
 fi
 
-log "Phase 6 — Vector (logs/metrics shipper)"
+log "Phase 6 — Vector (logs/metrics shipper) via apt repo"
 if command -v vector >/dev/null 2>&1; then
     echo "vector already present — skipping"
 else
-    echo "installing vector..."
-    if ! curl --proto '=https' --tlsv1.2 -sSf https://sh.vector.dev -o /tmp/vector-install.sh; then
-        fail "vector installer download failed"
-    fi
-    bash /tmp/vector-install.sh
+    echo "adding Vector apt repo + installing..."
+    apt-get install -y curl gnupg
+    # Vector's official Debian/Ubuntu repo (Datadog's apt hosting).
+    curl -1sLf 'https://repositories.timber.io/public/vector/cfg/setup/bash.deb.sh' | bash
+    apt-get install -y vector
 fi
 
 # --- Phase 3: now harden the network (after installs succeeded). ---
