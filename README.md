@@ -144,7 +144,7 @@ Key points:
 ├── tools/               # beginner docs + TOOLS.md + INTRO.md (one file per tool)
 ├── k8s/                 # Kubernetes manifests (Deployments, Services, Ingress)
 ├── scripts/
-│   ├── mac/             # control-machine scripts (install-toolchain.sh)
+│   ├── mac/             # control-machine scripts (install-toolchain, create-ansible-key)
 │   └── server/          # server scripts (create-ansible-user, install-keda, brightness, battery, enable-services)
 └── docs/                # runbooks, decisions
 ```
@@ -161,7 +161,8 @@ Key points:
 # 1. Install toolchain (on your control machine)
 sh scripts/mac/install-toolchain.sh
 
-# 2. Create the 'ansible' user (on the server, once) — SSH key + passwordless sudo
+# 2. Ansible's own SSH key (Mac), then the 'ansible' user (server) — paste the printed key
+sh scripts/mac/create-ansible-key.sh
 sudo sh scripts/server/create-ansible-user.sh
 
 # 3. Provision the host + install Kubernetes (k3s) — Ansible, from the Mac

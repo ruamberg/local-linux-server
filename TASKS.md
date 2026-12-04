@@ -62,18 +62,23 @@ ansible-galaxy collection install community.general
 
 ### 2.3 Create the `ansible` user (server — one-time)
 
-Ansible logs in as a dedicated `ansible` user: SSH key only, passwordless sudo. No sudo password anywhere.
+Ansible logs in as a dedicated `ansible` user with **its own key** (not your personal one): passphrase-protected, passphrase in the macOS Keychain, key valid only from the LAN, passwordless sudo. No sudo password anywhere.
 
 ```sh
-# on the server
-cd ~/linux-server && git pull
-sudo sh scripts/server/create-ansible-user.sh     # reuses your authorized_keys (the Mac's key)
+# 1. on the Mac — creates ~/.ssh/ansible_ed25519 (asks for a passphrase) and prints the public key
+sh scripts/mac/create-ansible-key.sh
 
-# on the Mac — must print sudo-ok
-ssh ansible@192.168.178.100 'sudo -n true && echo sudo-ok'
+# 2. on the server (logged in as yourself) — deletes any old 'ansible' user, asks you to paste the public key
+cd ~/linux-server && git pull
+sudo sh scripts/server/create-ansible-user.sh
+
+# 3. on the Mac — must print sudo-ok
+ssh -i ~/.ssh/ansible_ed25519 -o IdentitiesOnly=yes ansible@192.168.178.100 'sudo -n true && echo sudo-ok'
 ```
 
-> **Trade-off:** anyone with a shell as `ansible` is root without a second check. Accepted: single operator, key-only SSH, LAN-only admin.
+> **Trade-off:** anyone with a shell as `ansible` is root without a second check. Accepted: single operator, key-only SSH, LAN-only admin. The real protection is the key's passphrase (stolen Mac) and `from="192.168.178.0/24"` (leaked key).
+>
+> **Rotate the key:** delete `~/.ssh/ansible_ed25519*` on the Mac and repeat steps 1–3.
 
 ### 2.3b Point the inventory at the real server
 

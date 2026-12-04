@@ -1,60 +1,79 @@
 #!/bin/sh
-# create-ansible-user.sh — create the dedicated 'ansible' user Ansible logs in as.
+# create-ansible-user.sh — (re)create the dedicated 'ansible' user Ansible logs in as.
 #
-# Run ON THE SERVER, once, via sudo. Idempotent — safe to re-run.
+# Run ON THE SERVER, logged in as yourself (not as 'ansible'), via sudo.
 #
 # What it does:
-#   - creates user 'ansible' (no password — SSH key login only)
-#   - authorizes an SSH public key for it (default: the same keys that can
-#     already log in as you, i.e. your Mac's key)
-#   - grants passwordless sudo via /etc/sudoers.d/ansible (validated with visudo)
+#   1. deletes an existing 'ansible' user (+ home + sudoers), after you confirm
+#   2. creates 'ansible' with no password (SSH key login only)
+#   3. asks you to PASTE the public key made by scripts/mac/create-ansible-key.sh
+#      — only that key is authorized; existing keys (yours) are refused
+#   4. restricts the key to the LAN (from="..."), so a leaked key is useless outside
+#   5. grants passwordless sudo via /etc/sudoers.d/ansible (validated with visudo)
 #
 # Usage:
-#   sudo sh scripts/server/create-ansible-user.sh                 # reuse your authorized_keys
-#   sudo sh scripts/server/create-ansible-user.sh /path/key.pub   # use a specific public key
-#
-# Then, from the Mac:
-#   ssh ansible@<server-ip> 'sudo -n true && echo sudo-ok'
+#   sudo sh scripts/server/create-ansible-user.sh
+#   LAN_CIDR=10.0.0.0/24 sudo -E sh scripts/server/create-ansible-user.sh   # other LAN
 
 set -eu
 
 USER_NAME=ansible
 SUDOERS=/etc/sudoers.d/$USER_NAME
+LAN_CIDR="${LAN_CIDR:-192.168.178.0/24}"
 
-if [ "$(id -u)" -ne 0 ]; then
-    echo "error: run via sudo" >&2
-    exit 1
-fi
+die() { echo "error: $*" >&2; exit 1; }
 
-# Which public key(s) to authorize.
-if [ $# -ge 1 ]; then
-    KEYS=$1
-else
-    [ -n "${SUDO_USER:-}" ] || { echo "error: run via sudo, or pass a .pub file" >&2; exit 1; }
-    KEYS="$(getent passwd "$SUDO_USER" | cut -d: -f6)/.ssh/authorized_keys"
-fi
-[ -s "$KEYS" ] || { echo "error: no public key at $KEYS" >&2; exit 1; }
+[ "$(id -u)" -eq 0 ] || die "run via sudo"
+[ "${SUDO_USER:-}" != "$USER_NAME" ] || die "run this as your own user, not as '$USER_NAME'"
 
+# --- 1. Remove the old user ------------------------------------------------
 if id "$USER_NAME" >/dev/null 2>&1; then
-    echo "user '$USER_NAME' exists — skipping creation"
-else
-    useradd --create-home --shell /bin/bash "$USER_NAME"
-    echo "created user '$USER_NAME' (password locked: key login only)"
+    printf "User '%s' exists. Delete it (home dir + sudoers) and recreate? [y/N] " "$USER_NAME"
+    read -r answer < /dev/tty
+    [ "$answer" = "y" ] || [ "$answer" = "Y" ] || die "aborted"
+    pkill -KILL -u "$USER_NAME" 2>/dev/null || true   # userdel refuses while it has processes
+    userdel --remove "$USER_NAME" 2>/dev/null || userdel "$USER_NAME"
+    rm -f "$SUDOERS"
+    echo "deleted user '$USER_NAME'"
 fi
 
+# --- 2. Ask for the public key ---------------------------------------------
+echo
+echo "Paste the PUBLIC key for '$USER_NAME' (one line, from ~/.ssh/ansible_ed25519.pub on the Mac):"
+read -r KEY < /dev/tty
+
+TMP=$(mktemp)
+trap 'rm -f "$TMP"' EXIT
+printf '%s\n' "$KEY" > "$TMP"
+
+# Must be exactly one valid public key (ssh-keygen -l fails on garbage/private keys).
+[ "$(wc -l < "$TMP")" -eq 1 ] || die "expected exactly one line"
+ssh-keygen -l -f "$TMP" >/dev/null 2>&1 || die "not a valid SSH public key"
+
+# Refuse keys that already log in as someone else — this key must be Ansible's own.
+KEY_BODY=$(awk '{print $2}' "$TMP")
+for f in /root/.ssh/authorized_keys /home/*/.ssh/authorized_keys; do
+    [ -f "$f" ] || continue
+    if grep -qF "$KEY_BODY" "$f"; then
+        die "this key is already authorized in $f — create a dedicated one with scripts/mac/create-ansible-key.sh"
+    fi
+done
+
+# --- 3. Create the user ----------------------------------------------------
+useradd --create-home --shell /bin/bash "$USER_NAME"
 HOME_DIR=$(getent passwd "$USER_NAME" | cut -d: -f6)
 install -d -m 700 -o "$USER_NAME" -g "$USER_NAME" "$HOME_DIR/.ssh"
-install -m 600 -o "$USER_NAME" -g "$USER_NAME" "$KEYS" "$HOME_DIR/.ssh/authorized_keys"
-echo "authorized key(s) from $KEYS"
+printf 'from="%s" %s\n' "$LAN_CIDR" "$KEY" > "$HOME_DIR/.ssh/authorized_keys"
+chown "$USER_NAME:$USER_NAME" "$HOME_DIR/.ssh/authorized_keys"
+chmod 600 "$HOME_DIR/.ssh/authorized_keys"
+echo "created '$USER_NAME' (no password); key $(ssh-keygen -l -f "$TMP" | awk '{print $2}') allowed from $LAN_CIDR"
 
-# Write to a temp file and validate first: a broken sudoers file breaks sudo.
-TMP=$(mktemp)
+# --- 4. Passwordless sudo (validate before installing: a bad file breaks sudo) ---
 echo "$USER_NAME ALL=(ALL) NOPASSWD:ALL" > "$TMP"
 visudo -cf "$TMP" >/dev/null
 install -m 440 -o root -g root "$TMP" "$SUDOERS"
-rm -f "$TMP"
 echo "passwordless sudo granted ($SUDOERS)"
 
 echo
 echo "Done. Test from the Mac:"
-echo "  ssh $USER_NAME@<server-ip> 'sudo -n true && echo sudo-ok'"
+echo "  ssh -i ~/.ssh/ansible_ed25519 -o IdentitiesOnly=yes $USER_NAME@<server-ip> 'sudo -n true && echo sudo-ok'"
