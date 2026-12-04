@@ -2,14 +2,15 @@
 # install-toolchain.sh — install the control-machine toolchain on macOS.
 #
 # Runs ON THE MAC (control machine), NOT the server. Installs everything via
-# Homebrew and pipx (no mise — see note at bottom).
+# Homebrew (no mise — see tools/03-toolchain.md).
 #
 # Tools installed:
-#   ansible          — host provisioning (brew)
-#   pgcli            — Postgres client (brew)
-#   faas-cli         — faasd deploy/tune CLI (brew)
-#   age              — secrets encryption, used by sops (brew)
-#   sops             — secret rotation/encryption (brew)
+#   ansible          — host provisioning
+#   kubectl          — Kubernetes CLI (talks to k3s on the server)
+#   helm             — Kubernetes package manager (KEDA charts)
+#   pgcli            — Postgres client
+#   age              — secrets encryption, used by sops
+#   sops             — secret rotation/encryption
 #
 # Prerequisites: Homebrew (https://brew.sh).
 #
@@ -26,12 +27,13 @@ command -v brew >/dev/null 2>&1 || {
 }
 
 log "Install all toolchain tools via Homebrew"
-brew install ansible pgcli faas-cli age sops
+brew install ansible kubectl helm pgcli age sops
 
 log "Verify the toolchain"
 echo "ansible:   $(ansible --version 2>/dev/null | sed -n '1p' || echo 'n/a')"
+echo "kubectl:   $(kubectl version --client 2>/dev/null | sed -n '1p' || echo 'n/a')"
+echo "helm:      $(helm version --short 2>/dev/null || echo 'n/a')"
 echo "pgcli:     $(pgcli --version 2>/dev/null || echo 'n/a')"
-echo "faas-cli:  $(faas-cli version 2>/dev/null || echo 'n/a')"
 echo "age:       $(age --version 2>/dev/null || echo 'n/a')"
 echo "sops:      $(sops --version 2>/dev/null || echo 'n/a')"
 

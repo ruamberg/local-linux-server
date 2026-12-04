@@ -1,17 +1,18 @@
 ---
 # Top-level playbook: provisions the linux-server host.
-# Run: ansible-playbook -i hosts.yml site.yml
-# Each role is a stub to be filled in per TASKS.md phases.
+# Run (from the repo root, on the Mac):
+#   ansible-playbook -i ansible/hosts.yml ansible/site.yml
+# Limit to one role with tags, e.g. --tags network
 
 - name: Provision linux-server host
   hosts: server
   become: true
 
   roles:
-    - base        # users, ssh, timezone, ntp, hostname, unattended-upgrades
-    - network     # ufw/nftables, systemd-resolved
-    - faasd       # faasd on containerd
-    - postgres    # postgres via systemd
-    - vector      # logs/metrics shipper -> postgres
-    - cloudflared # cloudflare tunnel
-    - backup      # restic to external disk
+    - { role: base, tags: base }               # ssh, timezone, ntp, lid, journald, unattended-upgrades
+    - { role: network, tags: network }         # ufw inbound-only + k3s rules, systemd-resolved
+    - { role: k3s, tags: k3s }                 # single-node k3s (KEDA: scripts/server/install-keda.sh)
+    - { role: postgres, tags: postgres }       # postgres via systemd (stub)
+    - { role: vector, tags: vector }           # logs/metrics shipper -> postgres (stub)
+    - { role: cloudflared, tags: cloudflared } # cloudflare tunnel (stub, Phase 9)
+    - { role: backup, tags: backup }           # restic to external disk (stub, Phase 10)

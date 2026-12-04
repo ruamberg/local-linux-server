@@ -39,11 +39,13 @@ Stock Ubuntu 24.04 LTS, headless/lid-closed, SSH key-only (no root), timezone `E
 
 ---
 
-## Phase 2 — Toolchain & host provisioning (source of truth)
+## Phase 2 — Toolchain & host provisioning (source of truth) ✅ done
+
+> Status (2026-12-04): toolchain on the Mac; playbook applied — roles `base`, `network`, `k3s`, `postgres`, `vector` all green.
 
 ### 2.1 Install the control-machine toolchain (Mac side — one-time)
 
-Run the repo's one-shot installer (installs ansible, kubectl, pgcli, age, sops via Homebrew/pipx):
+Run the repo's one-shot installer (installs ansible, kubectl, helm, pgcli, age, sops via Homebrew):
 
 ```sh
 # on the Mac (control machine)
@@ -58,21 +60,36 @@ sh scripts/mac/install-toolchain.sh
 ansible-galaxy collection install community.general
 ```
 
-### 2.3 Point the inventory at the real server
+### 2.3 Create the `ansible` user (server — one-time)
 
-Edit `ansible/hosts.yml` (on the Mac) to use your **real** IP + user:
+Ansible logs in as a dedicated `ansible` user: SSH key only, passwordless sudo. No sudo password anywhere.
 
 ```sh
-vi /Users/ruamberg/dev/linux-server/ansible/hosts.yml
+# on the server
+cd ~/linux-server && git pull
+sudo sh scripts/server/create-ansible-user.sh     # reuses your authorized_keys (the Mac's key)
+
+# on the Mac — must print sudo-ok
+ssh ansible@192.168.178.100 'sudo -n true && echo sudo-ok'
 ```
+
+> **Trade-off:** anyone with a shell as `ansible` is root without a second check. Accepted: single operator, key-only SSH, LAN-only admin.
+
+### 2.3b Point the inventory at the real server
+
+`ansible/hosts.yml` (on the Mac):
 
 ```yaml
 all:
   hosts:
     server:
       ansible_host: 192.168.178.100   # your real server IP
-      ansible_user: ruamberg
+      ansible_user: ansible           # created in 2.3
       ansible_become: true
+      admin_user: ruamberg            # human admin (gets ~/.kube/config)
+      timezone: Etc/GMT-1
+      lan_cidr: 192.168.178.0/24
+      k3s_version: v1.37.3+k3s1
 ```
 
 ### 2.4 Validate + apply the playbook (drives the SERVER over SSH)
@@ -80,105 +97,127 @@ all:
 ```sh
 # on the Mac — this SSHes INTO the server and applies config there
 cd /Users/ruamberg/dev/linux-server
-ansible-playbook --syntax-check ansible/site.yml
+ansible-playbook -i ansible/hosts.yml --syntax-check ansible/site.yml
 
-# apply — add --ask-become-pass (-K) because the user needs a sudo password
-# (unless you've granted passwordless sudo to the ansible user)
-ansible-playbook -i ansible/hosts.yml ansible/site.yml --ask-become-pass
+# dry run first — shows what WOULD change, changes nothing
+ansible-playbook -i ansible/hosts.yml ansible/site.yml --check --diff
+
+# apply
+ansible-playbook -i ansible/hosts.yml ansible/site.yml
 ```
 
-> **Why `--ask-become-pass`:** `ansible_become: true` makes every task escalate to sudo. If the ansible user isn't a *passwordless* sudoer, Ansible fails with `Missing sudo password`. The `-K` flag prompts for it interactively. (Alternative: grant `NOPASSWD` sudo, but avoid storing `ansible_become_password` in plaintext in a public repo.)
-
-> The roles are **stubs** right now. Each phase below = "fill in the role, re-run the playbook." The effect lands **on the server**.
+> `base`, `network`, `k3s`, `postgres`, `vector` are real roles; `cloudflared`, `backup` are still **stubs**. Each phase below = "fill in the role, re-run the playbook" (use `--tags <role>` to run just one). The effect lands **on the server**.
 
 ---
 
-## Phase 3 — Network security (closed & protected)
+## Phase 3 — Network security (closed & protected) ✅ done
 
-Implemented in the `network` role → run via `[playbook]`. Until then, the equivalent `[manual]` commands (on the server):
+Implemented in the `network` role → `[playbook] --tags network`. Equivalent `[manual]` commands (on the server):
 
 ```sh
-# [manual] on the server
+# [manual] on the server — rules first, enable last (never lock out SSH)
 sudo ufw default deny incoming
-sudo ufw allow ssh
+sudo ufw default allow outgoing
+sudo ufw allow OpenSSH
+sudo ufw allow from 10.42.0.0/16 to any      # k3s pods -> host   (required by k3s with ufw)
+sudo ufw allow from 10.43.0.0/16 to any      # k3s services -> host
+sudo ufw allow from 192.168.178.0/24 to any port 6443 proto tcp   # k3s API, LAN only
+sudo ufw allow 80/tcp                        # Traefik HTTP
+sudo ufw allow 443/tcp                       # Traefik TLS
 sudo ufw enable
-```
-
-Egress allow-list via nftables (ufw can't do fine outbound cleanly):
-
-```sh
-# [manual] on the server
-sudo nft add table inet filter
-sudo nft add chain inet filter out '{ type filter hook output priority 0 ; policy drop ; }'
-sudo nft add rule inet filter out ct state established,related accept
-sudo nft add rule inet filter out udp dport 53 accept
-sudo nft add rule inet filter out udp dport 123 accept
-sudo nft add rule inet filter out tcp dport 443 accept
-```
-
-DNS:
-
-```sh
-# [manual] on the server
 sudo systemctl enable --now systemd-resolved
 ```
 
+> ⚠️ **Do NOT add a custom nftables egress allow-list.** It clashes with k3s's flannel CNI — this exact mistake broke apt/git/faasd during the install. Keep the firewall to ufw **inbound-only**.
+
+> ⚠️ **Without the `10.42/16` + `10.43/16` rules**, ufw's deny-incoming blocks pods from reaching the host — including the host's Postgres (Phase 6).
+
 ---
 
-## Phase 4 — Kubernetes (k3s)
+## Phase 4 — Kubernetes (k3s) ✅ done
 
-Goal: single-node k3s **on the server**, driven by the `k3s` role.
+k3s `v1.37.3+k3s1` running, node `berg-server` **Ready**, Traefik + CoreDNS + metrics-server up, `nginx` test Deployment running. Whole node at idle: **~950 Mi RAM**.
 
-### 4.1 Install k3s on the server
+Reproducible via the `k3s` role (`[playbook] --tags k3s`). It pins `k3s_version`, keep `/etc/rancher/k3s/k3s.yaml` root-only and give the admin user a `0600` `~/.kube/config`.
 
-```sh
-# [manual] until the k3s role is written — see scripts/server/bootstrap-k8s.sh
-curl -sfL https://get.k3s.io | sudo sh -
-```
-
-### 4.2 Verify on the server
+### Verify
 
 ```sh
+# on the server
 sudo systemctl status k3s
-sudo k3s kubectl get nodes
+kubectl get nodes
+
+# on the Mac (already configured: ~/.kube/config -> https://192.168.178.100:6443)
+kubectl get nodes
+kubectl top node
 ```
 
-### 4.3 Deploy a workload (via `kubectl` from the Mac)
+### kubectl from a new Mac
 
 ```sh
-# on the Mac (kubectl talks to the server over its kubeconfig)
-export KUBECONFIG=/etc/rancher/k3s/k3s.yaml   # or copy it to ~/.kube/config
-kubectl create deployment nginx --image=nginx
-kubectl expose deployment nginx --port=80 --type=NodePort
-kubectl get pods,svc
+# on the Mac
+scp ruamberg@192.168.178.100:.kube/config ~/.kube/config
+sed -i '' 's/127.0.0.1/192.168.178.100/' ~/.kube/config
 ```
+
+## Phase 4b — KEDA (scale-to-zero functions) `[ ]`
+
+Install KEDA + its HTTP add-on so Deployments scale to **0** when idle:
+
+```sh
+# [manual] on the server — see scripts/server/install-keda.sh
+sudo sh scripts/server/install-keda.sh
+sudo kubectl get pods -n keda   # wait for keda + http-add-on pods Running
+```
+
+Then deploy a scale-to-zero function (Deployment + HTTPScaledObject):
+
+```sh
+# on the Mac
+kubectl apply -f k8s/myapp.yaml
+kubectl apply -f k8s/myapp-scaledobject.yaml
+kubectl get httpscaledobjects   # confirm it's created
+```
+
+> The `HTTPScaledObject` references the Deployment and sets `replicas: min: 0` → idle = 0 pods = no RAM. This is the "functions, not always-on containers" goal on Kubernetes.
+
+> ⚠️ **Routing gotcha:** the Traefik `Ingress` must point at the KEDA **interceptor** (`keda-add-ons-http-interceptor-proxy`, namespace `keda`, port `8080`), **not** at your app's Service. The interceptor holds the request, wakes the Deployment from 0, then forwards. Point the Ingress at the app directly and a scaled-to-zero app never wakes up.
+
+> **RAM math:** KEDA core + HTTP add-on cost roughly **~300 MB** resident on their own. An idle Go function is ~10–20 MB. Scale-to-zero only pays for itself once you have many idle functions — consider installing KEDA when the first real function exists (Phase 7), not before.
 
 ---
 
-## Phase 5 — Git + CI/CD (react to Git pushes)
+## Phase 5 — Git + CI/CD (react to Git pushes) `[ ]`
 
 - Function source = **public** GitHub repos (free unlimited hosted runners).
 - This infra repo = **private**.
 - GitHub Actions builds images → pushes to **GHCR** (runs on GitHub, not the server).
 - The **server pulls** + deploys (pull-based, because GitHub can't reach a closed box).
 
+⚠️ **Decision needed — *how* the server pulls.** Proposed (simplest, zero idle RAM):
+
+1. Function repo's Action builds + pushes `ghcr.io/<user>/<fn>:<git-sha>`, then commits the new tag into this infra repo's `k8s/<fn>/` (needs a fine-grained token scoped to this repo only).
+2. On the server, a **systemd timer** (every ~2 min) runs `git pull` on the infra repo and `kubectl apply -k k8s/`.
+
+Alternative: a **self-hosted Actions runner** on the server, registered **only to this private repo** (~100 MB resident, outbound long-poll). **Never** attach a self-hosted runner to the public repos — fork PRs would run code on your server.
+
 ---
 
-## Phase 6 — Postgres (apps + logs/metrics)
+## Phase 6 — Postgres (apps + logs/metrics) ✅ done (logs) · metrics `[ ]`
 
-Installed **on the server** via the `postgres` role (`[playbook]`). Manual equivalent:
+`[playbook] --tags postgres,vector`. What's on the server:
+
+- **Postgres 16** (systemd), tuned for 8 GB (`conf.d/10-server.conf`: 512 MB shared_buffers, 50 connections). DBs `apps` + `logs`.
+- **Pods → host Postgres:** `listen_addresses='*'`, `pg_hba` allows `10.42.0.0/16` with scram-sha-256, ufw allows `10.42.0.0/16`. The LAN **cannot** reach 5432 (no ufw rule).
+- **Vector** (systemd, `MemoryMax=256M`): journald (info and above) → `logs.journal` (timestamp, host, unit, priority, message) over the unix socket, peer auth as DB role `vector` — no password.
+- **Retention:** `logs-retention.timer` deletes rows older than 7 days, daily 03:15.
 
 ```sh
-# [manual] on the server
-sudo apt update
-sudo apt install -y postgresql
-sudo systemctl enable --now postgresql
-
-sudo -u postgres psql -c "CREATE DATABASE apps;"
-sudo -u postgres psql -c "CREATE DATABASE logs;"
+# on the server — peek at logs
+sudo -u postgres psql -d logs -c "select timestamp, unit, message from journal order by timestamp desc limit 20"
 ```
 
-Short retention (partitioning / TimescaleDB) + **Vector** → Postgres: also `[playbook]` (roles `postgres`, `vector`).
+Next (not done): pod stdout (`/var/log/pods`, root-only) and host metrics as extra Vector sources; daily partitions if `journal` grows large.
 
 ---
 
@@ -194,7 +233,8 @@ k3s bundles **Traefik** as its ingress controller; nothing to install. Configure
 
 ```sh
 # [manual] verify Traefik is running on the server
-sudo systemctl status traefik 2>/dev/null || kubectl -n kube-system get pods | grep traefik
+# Traefik is a pod inside k3s, not a systemd service
+kubectl -n kube-system get pods -l app.kubernetes.io/name=traefik
 ```
 
 ---

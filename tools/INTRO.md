@@ -8,25 +8,26 @@ This folder explains every tool used in this project, one file per tool, written
 
 1. **Read `TOOLS.md` first** — it's the big picture: a teacher-style tour of *why* we use these tools and *how they connect*. Then come back here.
 
-2. **Then read the numbered files in order** (01 → 15). Each one assumes you've read the ones before it:
+2. **Then read the numbered files in order** (01 → 16). Each one assumes you've read the ones before it:
 
 | # | File | What you'll learn |
 |---|------|-------------------|
 | 01 | `01-ubuntu-server.md` | The operating system — the foundation of everything |
 | 02 | `02-systemd.md` | How the server keeps its services running |
-| 03 | `03-toolchain.md` | How your own Mac gets the right tools (Homebrew/pipx) |
+| 03 | `03-toolchain.md` | How your own Mac gets the right tools (Homebrew) |
 | 04 | `04-ansible.md` | How the server is configured automatically |
 | 05 | `05-containerd.md` | How containers actually run |
 | 06 | `06-kubernetes.md` | How Kubernetes (k3s) runs your workloads |
 | 07 | `07-kubectl.md` | How you deploy and manage them |
-| 08 | `08-postgres.md` | Where your data lives |
-| 09 | `09-vector.md` | How logs/metrics get into the database |
-| 10 | `10-github-actions.md` | GitHub + hosted CI/CD (build & deploy on push) |
-| 11 | `11-caddy.md` | The front door + HTTPS |
-| 12 | `12-cloudflared.md` | Public access without opening ports |
-| 13 | `13-restic.md` | Backups that survive a dead disk |
-| 14 | `14-sops-age.md` | Keeping secrets out of Git |
-| 15 | `15-ufw-nftables.md` | The firewall |
+| 08 | `08-keda.md` | How workloads scale to zero (functions) |
+| 09 | `09-postgres.md` | Where your data lives |
+| 10 | `10-vector.md` | How logs/metrics get into the database |
+| 11 | `11-github-actions.md` | GitHub + hosted CI/CD (build & deploy on push) |
+| 12 | `12-traefik.md` | The ingress controller (front door + HTTPS) |
+| 13 | `13-cloudflared.md` | Public access without opening ports |
+| 14 | `14-restic.md` | Backups that survive a dead disk |
+| 15 | `15-sops-age.md` | Keeping secrets out of Git |
+| 16 | `16-ufw.md` | The firewall |
 
 ## A tip for beginners
 

@@ -1,10 +1,57 @@
 ---
-# Network security (TASKS.md Phase 3).
-# Stub — fill in once Phase 3 is reached. Scope:
-#   - ufw deny inbound + nftables egress allow-list (DNS 53, NTP 123, HTTPS 443)
-#   - systemd-resolved internal resolver + upstream forwarding (DoT optional)
-#   - per-service unprivileged users + restricted egress
-#   - admin access is LAN-only (SSH); no VPN/Tailscale
-- name: network role placeholder
-  ansible.builtin.debug:
-    msg: "network role not yet implemented — see TASKS.md Phase 3"
+# Network security (TASKS.md Phase 3): ufw INBOUND-only.
+# Do NOT add an nftables egress allow-list — it clashes with k3s' flannel/
+# iptables rules (that exact mistake broke apt/git/faasd during the install).
+# Admin access is LAN-only (SSH); no VPN/Tailscale.
+
+# Rules first, enable last — so enabling never locks out the SSH session.
+- name: Allow SSH
+  community.general.ufw:
+    rule: allow
+    port: "22"
+    proto: tcp
+
+- name: Allow k3s pod + service networks to reach the host (k3s docs requirement)
+  community.general.ufw:
+    rule: allow
+    from_ip: "{{ item }}"
+  loop:
+    - 10.42.0.0/16   # pods
+    - 10.43.0.0/16   # services
+
+- name: Allow the k3s API from the LAN only (kubectl from the Mac)
+  community.general.ufw:
+    rule: allow
+    from_ip: "{{ lan_cidr }}"
+    port: "6443"
+    proto: tcp
+
+- name: Allow Traefik HTTP/HTTPS
+  community.general.ufw:
+    rule: allow
+    port: "{{ item }}"
+    proto: tcp
+  loop: ["80", "443"]
+
+# After the LAN-only 6443 rule exists, so kubectl from the Mac never drops.
+- name: Remove stale open-to-anyone rules (faasd gateway 8080, unrestricted 6443)
+  community.general.ufw:
+    rule: allow
+    port: "{{ item }}"
+    delete: true
+  loop: ["8080", "6443"]
+
+- name: Default deny incoming, allow outgoing; enable
+  community.general.ufw:
+    state: enabled
+    direction: "{{ item.direction }}"
+    policy: "{{ item.policy }}"
+  loop:
+    - { direction: incoming, policy: deny }
+    - { direction: outgoing, policy: allow }
+
+- name: DNS via systemd-resolved
+  ansible.builtin.systemd:
+    name: systemd-resolved
+    enabled: true
+    state: started

@@ -1,0 +1,33 @@
+---
+# Single-node k3s (TASKS.md Phase 4).
+# Firewall rules live in the network role. KEDA: scripts/server/install-keda.sh.
+
+- name: Install k3s
+  ansible.builtin.shell: set -o pipefail && curl -sfL https://get.k3s.io | sh -
+  args:
+    executable: /bin/bash
+    creates: /usr/local/bin/k3s   # already installed -> skip (no surprise upgrades)
+  environment:
+    INSTALL_K3S_VERSION: "{{ k3s_version }}"
+
+- name: Wait for the node to be Ready
+  ansible.builtin.command: k3s kubectl wait --for=condition=Ready node --all --timeout=180s
+  changed_when: false
+
+# k3s.yaml holds cluster-admin creds: keep it root-only, give the admin user a 0600 copy.
+- name: Create ~/.kube for the admin user
+  ansible.builtin.file:
+    path: "/home/{{ admin_user }}/.kube"
+    state: directory
+    owner: "{{ admin_user }}"
+    group: "{{ admin_user }}"
+    mode: "0700"
+
+- name: Copy kubeconfig for the admin user
+  ansible.builtin.copy:
+    src: /etc/rancher/k3s/k3s.yaml
+    dest: "/home/{{ admin_user }}/.kube/config"
+    remote_src: true
+    owner: "{{ admin_user }}"
+    group: "{{ admin_user }}"
+    mode: "0600"

@@ -28,6 +28,6 @@ k3s is the *building manager* for your apps. You hand it a set of instructions (
 
 ## Why this matters here
 
-We deliberately replaced the old faasd function runtime with Kubernetes for a more standard, widely-supported platform. That comes with a real tradeoff on an 8 GB box: the k3s control plane itself uses roughly **300–500 MB** of RAM just sitting there, before any of your apps run. That's a known, accepted cost of using Kubernetes — it does *not* give you memory back when idle the way faasd's `scale-to-zero` did.
+We deliberately replaced the old faasd function runtime with Kubernetes for a more standard, widely-supported platform. That comes with a real tradeoff on an 8 GB box: the k3s control plane itself uses roughly **300–500 MB** of RAM just sitting there, before any of your apps run (measured on this box: the whole node idles at ~950 Mi). That's a known, accepted cost of using Kubernetes.
 
-> **Note on scale-to-zero:** Kubernetes does **not** scale workloads to zero natively. (Scale-to-zero was a faasd feature, not a k3s one.) If you later want "sleep when idle" behavior, that requires an *optional add-on* like **Knative** or **KEDA** — a deliberately deferred follow-up, not something k3s gives you out of the box.
+> **Note on scale-to-zero:** Kubernetes does **not** scale workloads to zero natively. This project adds it with **KEDA** + its HTTP add-on (see `08-keda.md`) — Knative was rejected as too heavy for 8 GB.

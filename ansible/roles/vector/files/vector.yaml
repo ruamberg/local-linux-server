@@ -1,0 +1,29 @@
+# Managed by Ansible (roles/vector). journald -> Postgres logs.journal
+data_dir: /var/lib/vector
+
+sources:
+  journald:
+    type: journald   # the vector user is in the systemd-journal group
+
+transforms:
+  shape:
+    type: remap
+    inputs: [journald]
+    source: |
+      p = to_int(.PRIORITY) ?? 6
+      if p > 6 { abort }   # drop debug (7) — too chatty for a 128 GB disk
+      . = {
+        "timestamp": .timestamp,
+        "host": .host,
+        "unit": ._SYSTEMD_UNIT || .SYSLOG_IDENTIFIER,
+        "priority": p,
+        "message": to_string(.message) ?? encode_json(.message)
+      }
+
+sinks:
+  postgres:
+    type: postgres
+    inputs: [shape]
+    # unix socket + peer auth: OS user 'vector' = DB role 'vector', no password
+    endpoint: postgres://vector@localhost/logs?host=/var/run/postgresql
+    table: journal

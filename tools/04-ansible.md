@@ -22,8 +22,9 @@ It's how you turn a freshly-installed Ubuntu box into a configured server, repea
 ## Key commands
 
 ```sh
-ansible-playbook -i hosts.yml site.yml       # run the playbook
-ansible-playbook --syntax-check site.yml     # check for errors without running
+ansible-playbook -i ansible/hosts.yml ansible/site.yml                   # run the playbook
+ansible-playbook -i ansible/hosts.yml ansible/site.yml --check --diff    # dry run: show changes, apply none
+ansible-playbook -i ansible/hosts.yml --syntax-check ansible/site.yml      # check for errors without running
 ```
 
 ## Beginner's mental model

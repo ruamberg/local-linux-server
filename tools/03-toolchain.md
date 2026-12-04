@@ -1,11 +1,10 @@
-# Toolchain install (Homebrew + pipx)
+# Toolchain install (Homebrew)
 
 ## What it is (beginner)
 
-Your Mac needs the *client* tools that manage the server: `ansible`, `kubectl`, `pgcli`, `age`, `sops`. Instead of a dedicated version manager, this project installs them all with **one script** using **Homebrew** (and `pipx` for Python tools).
+Your Mac needs the *client* tools that manage the server: `ansible`, `kubectl`, `helm`, `pgcli`, `age`, `sops`. Instead of a dedicated version manager, this project installs them all with **one script** using **Homebrew**.
 
 - **Homebrew** — the macOS package manager (`brew install <tool>`).
-- **pipx** — installs Python CLI tools in isolation (`pipx install <tool>`).
 
 ## What it does here
 
@@ -13,7 +12,7 @@ Your Mac needs the *client* tools that manage the server: `ansible`, `kubectl`, 
   ```sh
   sh scripts/mac/install-toolchain.sh
   ```
-- The script installs `ansible`, `kubectl`, `pgcli`, `age`, `sops` via Homebrew.
+- The script installs `ansible`, `kubectl`, `helm`, `pgcli`, `age`, `sops` via Homebrew.
 
 ## Why not mise
 
@@ -21,7 +20,7 @@ Earlier we tried **mise** (a tool version manager) to pin these tools, but it ca
 - Several tools aren't in mise's registry under their obvious names (`pgcli` has no entry).
 - Python tools (`ansible`) required mise's uv/uvx integration, which wasn't set up.
 
-For a handful of well-known CLIs, **Homebrew/pipx is simpler and more reliable** than a version manager. So `mise.toml` was removed and the script is the single source of truth for the toolchain.
+For a handful of well-known CLIs, **Homebrew is simpler and more reliable** than a version manager. So `mise.toml` was removed and the script is the single source of truth for the toolchain.
 
 ## Key commands
 

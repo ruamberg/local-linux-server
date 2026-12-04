@@ -40,9 +40,9 @@ The original goal said "functions that scale to zero" — an app that uses *zero
 
 **So we chose k3s** — a *single-node* build of Kubernetes, bundled from one small binary, that keeps the full Kubernetes experience while trimming the overhead of a heavyweight cluster. The accepted tradeoff is that the control plane still costs roughly **300–500 MB** of RAM on this box, even when your apps are idle.
 
-**The beginner takeaway:** we traded "scale to zero" for Kubernetes' *power and ecosystem*, and we run k3s — the lightest honest way to get it — so the cost stays bearable on 8 GB. Scale-to-zero is no longer a built-in; it's a **deferred, optional** extra you can bolt on later with **Knative** or **KEDA** if you decide the idle RAM matters.
+**The beginner takeaway:** we get Kubernetes' *power and ecosystem* via k3s (the lightest honest way), and we bolt scale-to-zero back on with **KEDA** — so we don't actually lose the "idle = zero RAM" goal, we just get it the Kubernetes-native way.
 
-> Read `06-kubernetes.md` to really get k3s and the control-plane tradeoff. It's the heart of the project.
+> Read `06-kubernetes.md` (k3s) and `08-keda.md` (scale-to-zero) together — they're the heart of the project.
 
 ---
 
@@ -68,7 +68,7 @@ The original goal said "functions that scale to zero" — an app that uses *zero
 
 **The beginner takeaway:** Postgres is the *filing cabinet*; Vector is the *courier* that files the mail. Together they satisfy one requirement with two cooperating tools.
 
-> One honest caveat: Postgres isn't *designed* for enormous log volumes. We add "partitioning + retention" (splitting tables by time and auto-deleting old rows) so the tiny 128 GB disk never fills up. Read `08-postgres.md` and `09-vector.md` for the details.
+> One honest caveat: Postgres isn't *designed* for enormous log volumes. We add "partitioning + retention" (splitting tables by time and auto-deleting old rows) so the tiny 128 GB disk never fills up. Read `09-postgres.md` and `10-vector.md` for the details.
 
 ---
 
@@ -99,8 +99,8 @@ Traefik is a *reverse proxy*: it receives web requests and forwards them to the 
 **b) Cloudflare Tunnel (cloudflared) — expose an app publicly, with zero open ports.**
 If you want an app visible on the internet under your own domain, you don't open a port (dangerous). Instead, the server reaches **out** to Cloudflare, creating a private tunnel. Public visitors hit Cloudflare; Cloudflare relays it over that pre-made tunnel to your server. Your house never opens its door. (This is the *last* thing added — only after apps run locally.)
 
-**c) ufw/nftables — the firewall.**
-The base rule at the host level: deny everything coming in, and only allow a short list of things going out.
+**c) ufw — the firewall.**
+The base rule at the host level: deny everything coming in except SSH, Traefik (80/443), the k3s API (LAN only) and k3s' own pod/service ranges. Outbound is left open — custom egress rules clash with k3s networking.
 
 **The beginner takeaway — three "doors", don't mix them up:**
 - **Traefik** = routes traffic *inside* the house.
@@ -109,7 +109,7 @@ The base rule at the host level: deny everything coming in, and only allow a sho
 
 > **No VPN here.** Admin access is **LAN-only** (SSH over your home network). Since you don't administer the box away from home, there's no Tailscale/WireGuard — the Cloudflare Tunnel is the *only* tunnel, and it's for *public app* exposure, not for admin.
 
-Read `12-cloudflared.md` and `15-ufw-nftables.md` — and watch how each one answers a different question.
+Read `13-cloudflared.md` and `16-ufw.md` — and watch how each one answers a different question.
 
 ---
 
@@ -128,7 +128,7 @@ Two tools protect you from two different disasters.
 
 A few tools don't run on the server at all — they run on **your Mac** to *drive* the server:
 
-- **`scripts/mac/install-toolchain.sh`** installs your client tools (ansible, kubectl, pgcli, age, sops) via Homebrew/pipx — one command, reproducible.
+- **`scripts/mac/install-toolchain.sh`** installs your client tools (ansible, kubectl, helm, pgcli, age, sops) via Homebrew — one command, reproducible.
 - **Ansible** configures the server from code (install packages, create users, set up services) — reproducibly. Reinstall the box and one command rebuilds it.
 - **kubectl** deploys and manages your workloads.
 
@@ -138,7 +138,7 @@ A few tools don't run on the server at all — they run on **your Mac** to *driv
 
 ## The whole picture, in one paragraph
 
-Ubuntu + systemd is the **foundation**. Ansible configures it from code, and `scripts/mac/install-toolchain.sh` keeps your client tools installed. On top, k3s + containerd run your **workloads as containers**, self-healing if they crash — the orchestration heart of the project (it doesn't scale to zero natively; that's a deferred optional extra via Knative/KEDA). Postgres is the durable store, fed by Vector for logs and metrics. GitHub + Actions build and store your code, the server pulls it and `kubectl apply` deploys — **push-to-deploy**, with no CI running on the box. Traefik (bundled with k3s) + Cloudflare Tunnel expose apps safely (added last, hardened with Cloudflare Access), while ufw/nftables keeps the box **closed** and admin is **LAN-only**. restic backs it up off-box (optional), and sops/age keeps secrets out of Git.
+Ubuntu + systemd is the **foundation**. Ansible configures it from code, and `scripts/mac/install-toolchain.sh` keeps your client tools installed. On top, k3s + containerd run your **workloads as containers**, self-healing if they crash — and **KEDA** scales them to **zero** when idle, so functions don't waste RAM (the memory goal, done the Kubernetes way). Postgres is the durable store, fed by Vector for logs and metrics. GitHub + Actions build and store your code, the server pulls it and `kubectl apply` deploys — **push-to-deploy**, with no CI running on the box. Traefik (bundled with k3s) + Cloudflare Tunnel expose apps safely (added last, hardened with Cloudflare Access), while ufw keeps the box **closed** and admin is **LAN-only**. restic backs it up off-box (optional), and sops/age keeps secrets out of Git.
 
 **Read that paragraph twice.** Once it makes sense, you understand the whole architecture.
 
@@ -165,7 +165,7 @@ graph TD
         PG[Postgres]
         VEC[Vector]
         RES[restic]
-        FW[ufw/nftables]
+        FW[ufw]
     end
     BREW -->|installs| CLI
     BREW -->|installs| ANS
@@ -230,17 +230,18 @@ graph LR
 |---|------|------|---------------|
 | 01 | Ubuntu Server | `tools/01-ubuntu-server.md` | The operating system |
 | 02 | systemd | `tools/02-systemd.md` | Keeps services running |
-| 03 | Toolchain | `tools/03-toolchain.md` | Installs your client tools (Homebrew/pipx) |
+| 03 | Toolchain | `tools/03-toolchain.md` | Installs your client tools (Homebrew) |
 | 04 | Ansible | `tools/04-ansible.md` | Provisions the server from code |
 | 05 | containerd | `tools/05-containerd.md` | Runs containers (no Docker) |
 | 06 | Kubernetes (k3s) | `tools/06-kubernetes.md` | Runs your workloads as containers |
 | 07 | kubectl | `tools/07-kubectl.md` | Deploys and manages workloads |
-| 08 | Postgres | `tools/08-postgres.md` | Stores app data + logs |
-| 09 | Vector | `tools/09-vector.md` | Ships logs/metrics to Postgres |
-| 10 | GitHub Actions | `tools/10-github-actions.md` | Git + hosted CI/CD + registry |
-| 11 | Caddy | `tools/11-caddy.md` | Reverse proxy + HTTPS |
-| 12 | cloudflared | `tools/12-cloudflared.md` | Public access, no open ports |
-| 13 | restic | `tools/13-restic.md` | Off-box backups |
-| 14 | sops + age | `tools/14-sops-age.md` | Encrypts secrets in Git |
-| 15 | ufw + nftables | `tools/15-ufw-nftables.md` | Host firewall |
+| 08 | KEDA | `tools/08-keda.md` | Scales workloads to zero (functions) |
+| 09 | Postgres | `tools/09-postgres.md` | Stores app data + logs |
+| 10 | Vector | `tools/10-vector.md` | Ships logs/metrics to Postgres |
+| 11 | GitHub Actions | `tools/11-github-actions.md` | Git + hosted CI/CD + registry |
+| 12 | Traefik | `tools/12-traefik.md` | Ingress controller (bundled with k3s) |
+| 13 | cloudflared | `tools/13-cloudflared.md` | Public access, no open ports |
+| 14 | restic | `tools/14-restic.md` | Off-box backups |
+| 15 | sops + age | `tools/15-sops-age.md` | Encrypts secrets in Git |
+| 16 | ufw | `tools/16-ufw.md` | Host firewall (inbound-only) |
 

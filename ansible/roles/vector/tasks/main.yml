@@ -1,6 +1,94 @@
 ---
-# Vector -> Postgres (TASKS.md Phase 6). Stub.
-# Scope: tail journald/faasd logs, scrape metrics, sink to Postgres.
-- name: vector role placeholder
-  ansible.builtin.debug:
-    msg: "vector role not yet implemented — see TASKS.md Phase 6"
+# Vector -> Postgres (TASKS.md Phase 6). Runs after the postgres role.
+# ponytail: journald only. Pod stdout (/var/log/pods, root-only) and
+# host metrics are the next sources to add.
+
+- name: Install Vector (apt repo was added during the manual install)
+  ansible.builtin.apt:
+    name: vector
+    state: present
+
+- name: DB role 'vector' (peer auth over the unix socket, no password)
+  community.postgresql.postgresql_user:
+    name: vector
+    login_db: logs
+  become_user: postgres
+
+- name: logs.journal table
+  community.postgresql.postgresql_query:
+    login_db: logs
+    query: |
+      CREATE TABLE IF NOT EXISTS journal (
+        timestamp timestamptz NOT NULL,
+        host      text,
+        unit      text,
+        priority  smallint,
+        message   text
+      );
+      CREATE INDEX IF NOT EXISTS journal_ts ON journal USING brin (timestamp);
+      ALTER TABLE journal OWNER TO vector;
+  become_user: postgres
+  changed_when: false   # idempotent DDL
+
+# ponytail: DELETE + autovacuum. Switch to daily partitions if the table gets big.
+# systemd timer, not cron: the minimized Ubuntu image ships no cron.
+- name: Retention — keep 7 days of logs (service + daily timer)
+  ansible.builtin.copy:
+    dest: "/etc/systemd/system/logs-retention.{{ item.ext }}"
+    mode: "0644"
+    content: "{{ item.content }}"
+  loop:
+    - ext: service
+      content: |
+        [Unit]
+        Description=Delete Postgres log rows older than 7 days
+        [Service]
+        Type=oneshot
+        User=postgres
+        ExecStart=/usr/bin/psql -d logs -qc "DELETE FROM journal WHERE timestamp < now() - interval '7 days'"
+    - ext: timer
+      content: |
+        [Unit]
+        Description=Daily logs retention
+        [Timer]
+        OnCalendar=*-*-* 03:15
+        Persistent=true
+        [Install]
+        WantedBy=timers.target
+
+- name: Enable the retention timer
+  ansible.builtin.systemd:
+    name: logs-retention.timer
+    enabled: true
+    state: started
+    daemon_reload: true
+
+- name: Vector config
+  ansible.builtin.copy:
+    src: vector.yaml
+    dest: /etc/vector/vector.yaml
+    mode: "0644"
+    validate: vector validate --no-environment --config-yaml %s
+  notify: restart vector
+
+- name: Vector systemd drop-in dir
+  ansible.builtin.file:
+    path: /etc/systemd/system/vector.service.d
+    state: directory
+    mode: "0755"
+
+- name: Cap Vector memory (8 GB box)
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/vector.service.d/limits.conf
+    mode: "0644"
+    content: |
+      [Service]
+      MemoryMax=256M
+  notify: restart vector
+
+- name: Vector running at boot
+  ansible.builtin.systemd:
+    name: vector
+    enabled: true
+    state: started
+    daemon_reload: true

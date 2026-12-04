@@ -207,40 +207,37 @@ sudo dpkg-reconfigure --priority=low unattended-upgrades
 
 # The sed below is NOT enough on Ubuntu Server — cloud-init writes a drop-in that
 # re-enables password auth. See the "Known gotcha" note after this block.
-# The reliable method is a drop-in that sets all three to `no`:
-sudo vi /etc/ssh/sshd_config.d/99-hardening.conf
+# The reliable method is a drop-in named 00-* (sorts BEFORE 50-cloud-init.conf,
+# and sshd keeps the FIRST value it reads) that sets all three to `no`:
+sudo vi /etc/ssh/sshd_config.d/00-hardening.conf
 #   (press i, then type:)
 #   PasswordAuthentication no
 #   PermitRootLogin no
 #   KbdInteractiveAuthentication no
 #   (then Esc, :wq, Enter)
 
-# ALSO fix cloud-init's override (it sets PasswordAuthentication yes and wins):
-sudo vi /etc/ssh/sshd_config.d/50-cloud-init.conf
-#   change the line to: PasswordAuthentication no
-
 sudo systemctl restart ssh
 
 # Verify the *effective* config (must show `no` for password + kbdinteractive):
 sudo sshd -T | grep -Ei 'passwordauthentication|kbdinteractiveauthentication'
 
-# D. Set the timezone (adjust to your region)
-sudo timedatectl set-timezone America/Sao_Paulo
+# D. Set the timezone (this server uses UTC+1 fixed, no DST)
+sudo timedatectl set-timezone Etc/GMT-1
 #   (verify with: timedatectl)
 
 # E. Install the base firewall (configured in the next phase; not enabled yet)
-sudo apt install ufw nftables -y
+sudo apt install ufw -y
 ```
 
 ### Known gotcha — SSH password auth "comes back"
 
-On Ubuntu Server (especially the minimized/cloud image), **cloud-init writes `/etc/ssh/sshd_config.d/50-cloud-init.conf` containing `PasswordAuthentication yes`**. Because `sshd_config.d/*.conf` files sort before a `99-*.conf` and the **first** match wins for this option, cloud-init's `yes` silently overrides your `no` — even though `sshd_config` and your drop-in both say `no`.
+On Ubuntu Server (especially the minimized/cloud image), **cloud-init writes `/etc/ssh/sshd_config.d/50-cloud-init.conf` containing `PasswordAuthentication yes`**. Because `sshd_config.d/*.conf` (`50-cloud-init.conf`) sort before a `99-*.conf` drop-in and the **first** match wins for this option, cloud-init's `yes` silently overrides your `no` — even though `sshd_config` and your drop-in both say `no`.
 
 **Symptoms:** `grep PasswordAuthentication /etc/ssh/sshd_config` shows `no`, but `ssh ... -o PreferredAuthentications=password` still succeeds.
 
 **The tell:** `sudo sshd -T | grep passwordauthentication` reports `yes`. `sshd -T` shows the *effective* merged config; trust it over what's written in any single file.
 
-**Fix:** edit `50-cloud-init.conf` to `PasswordAuthentication no` too (as in step C above), then `systemctl restart ssh` and re-verify with `sshd -T`.
+**Fix:** name your drop-in `00-hardening.conf` (as in step C above) so it is read *before* `50-cloud-init.conf` and wins. Then `systemctl restart ssh` and re-verify with `sshd -T`. (Editing `50-cloud-init.conf` also works, but cloud-init may rewrite it; the Ansible `base` role uses the `00-` drop-in.)
 
 ---
 

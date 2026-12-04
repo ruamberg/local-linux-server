@@ -17,7 +17,7 @@ SERVICES="ssh"
 
 # Services that belong here as they get deployed (kept commented until they
 # actually exist as systemd units, to avoid enabling nonexistent units).
-# SERVICES="$SERVICES faasd postgresql vector cloudflared"
+# SERVICES="$SERVICES k3s postgresql vector cloudflared"
 
 enable_one() {
     unit="$1"

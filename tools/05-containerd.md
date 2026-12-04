@@ -9,11 +9,11 @@ You may have heard of **Docker**. Under the hood, modern Docker *uses* container
 ## What it does here
 
 - Runs the **containers** that k3s schedules onto the node (each Kubernetes workload = containers managed by containerd).
-- Pulls container images from the container registry (see `10-github-actions.md`) when a Deployment asks for them.
+- Pulls container images from the container registry (see `11-github-actions.md`) when a Deployment asks for them.
 
 ## Key concepts
 
-- **Image** — a frozen snapshot of an app and everything it needs. Built by GitHub Actions (see `10-github-actions.md`), stored in GHCR.
+- **Image** — a frozen snapshot of an app and everything it needs. Built by GitHub Actions (see `11-github-actions.md`), stored in GHCR.
 - **Container** — a *running* copy of an image, isolated from the host and other containers.
 - **OCI** — the open standard format for these images.
 - **Runtime** — the component k3s hands a container spec to, so it can actually start and stop the process.

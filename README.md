@@ -18,7 +18,7 @@ This repo is the **single source of truth** for the server: shell scripts, Ansib
 - **CI/CD** that reacts to Git pushes and deploys automatically.
 - **Network hardening**: a closed, protected local network, with optional public exposure of apps via **Cloudflare Tunnel**.
 
-> **Architecture note:** the project explored **faasd** (OpenFaaS's container-native runtime) for scale-to-zero functions, but abandoned it after repeated instability on this host (dead installer, CNI flapping). The final decision is **Kubernetes (k3s)** to follow the industry standard, accepting the ~300–500 MB control-plane RAM cost as a deliberate tradeoff. Scale-to-zero is no longer a core goal; it's a deferred optional add-on (Knative/KEDA) if ever needed.
+> **Architecture note:** the project explored **faasd** (OpenFaaS's container-native runtime) for scale-to-zero functions, but abandoned it after repeated instability on this host (dead installer, CNI flapping). The final decision is **Kubernetes (k3s) + KEDA**: k3s for industry-standard orchestration (accepting the ~300–500 MB control-plane RAM cost), and **KEDA** to scale workloads to **zero** when idle — so "functions, not always-on containers" is still achieved, the Kubernetes-native way. (Knative was rejected: its ~6 GB single-node requirement doesn't fit 8 GB.)
 
 ## Constraints & reality check
 
@@ -27,7 +27,7 @@ This repo is the **single source of truth** for the server: shell scripts, Ansib
 | RAM | 8 GB | k3s control plane (~300-500 MB) + Postgres + Vector must fit; CI runs on GitHub; no heavy observability |
 | Storage | 128 GB SSD | `local` storage only; thin images, aggressive log rotation, no replicas |
 | Hardware | No T2 (2017) | Standard NVMe SSD + stock Linux OK; Broadcom Wi-Fi may need firmware; no Touch Bar |
-| Network | Home/LAN | No inbound from internet; egress allow-list; optional CF Tunnel for public apps |
+| Network | Home/LAN | No inbound from internet (ufw inbound-only); optional CF Tunnel for public apps |
 
 > **8 GB is the binding constraint.** Kubernetes' control plane is a real, resident RAM cost that faasd would have avoided — but it's been accepted deliberately in favor of industry-standard tooling.
 
@@ -39,8 +39,9 @@ This repo is the **single source of truth** for the server: shell scripts, Ansib
 |---------|--------|-----|
 | OS | **Ubuntu Server LTS (24.04)** (stock, unmodified) | No T2 → plain install works out of the box |
 | Host provisioning | **cloud-init/autoinstall + Ansible** | Native users/ufw/packages handling; no provider hacks |
-| Toolchain install | **Homebrew + pipx** (`scripts/mac/install-toolchain.sh`) | One script installs ansible, kubectl, pgcli, age, sops on the control machine |
+| Toolchain install | **Homebrew** (`scripts/mac/install-toolchain.sh`) | One script installs ansible, kubectl, helm, pgcli, age, sops on the control machine |
 | Kubernetes | **k3s** (single node) | Lightest production K8s; bundles containerd + flannel CNI + Traefik ingress |
+| Scale-to-zero | **KEDA** (+ HTTP add-on) | Scales Deployments to 0 on idle, back up on HTTP — "functions" that don't waste RAM |
 | Postgres | **bare `postgres` via systemd** | Simplest, smallest, most controllable on one box (CNPG operator optional later) |
 | Logs/metrics shipping | **Vector** → Postgres | Shipper for the "logs/metrics in Postgres" goal |
 | Git + CI | **GitHub + GitHub Actions** | External Git hosting + hosted CI that triggers on push; nothing self-hosted to run |
@@ -53,7 +54,7 @@ This repo is the **single source of truth** for the server: shell scripts, Ansib
 | Backup | **restic** → spare USB disk / offsite | Real DR, off-box — optional, set up at the end |
 | Storage | **local-path-provisioner** (k3s default) + local disk | No distributed storage on a single disk |
 
-**Not chosen (name them):** faasd/OpenFaaS (abandoned — unstable here), Flux/GitOps (opting for plain `kubectl apply`), Knative/KEDA (deferred), service mesh, MetalLB, distributed storage.
+**Not chosen (name them):** faasd/OpenFaaS (abandoned — unstable here), Knative (6 GB+ single-node requirement too heavy for 8 GB), Flux/GitOps (opting for plain `kubectl apply`), service mesh, MetalLB, distributed storage.
 
 ---
 
@@ -69,7 +70,7 @@ The goal is to **follow the industry standard for application orchestration**. O
 
 **Trade-off (stated):** you gain the Kubernetes API/ecosystem (`kubectl`, Helm, standard manifests, industry familiarity), at the cost of a permanent ~300–500 MB control-plane footprint — the very thing faasd was meant to avoid. That RAM cost is now an *accepted* tradeoff for industry-standard tooling.
 
-**Scale-to-zero:** Kubernetes does **not** scale workloads to zero natively (faasd's niche). If the idle-RAM goal ever returns, it's a deferred optional add-on (Knative/KEDA) — not part of the core plan.
+**Scale-to-zero:** Kubernetes does **not** scale workloads to zero natively. **KEDA** (+ its HTTP add-on) adds this — a `Deployment` scales to 0 replicas when idle and back up on HTTP traffic. This is how the project reconciles "functions (not bare containers)" with "don't waste RAM when idle" on Kubernetes. (Knative would be the purist function platform, but its 6 GB+ single-node requirement doesn't fit 8 GB.)
 
 **Language recommendation (small images / low idle memory):** **Go** first (static binary, small image), **Node.js** second. Avoid JVM — baseline ~200 MB+ per pod is wasteful on 8 GB.
 
@@ -102,21 +103,19 @@ Behind home NAT there is already no public inbound, so the real threats are **ot
           └──────────────┘
                  │
         ┌────────┴─────────────┐
-        │  Host firewall      │  ufw: deny inbound; nftables egress allow-list
+        │  Host firewall      │  ufw: deny inbound (no nft egress chains — clash with CNI)
         └────────┬────────────┘
                  │
      trusted LAN ◄── SSH (22), Traefik (80/443)
                  │
-        ┌────────┴──────────────────┐
-        │  k3s (Kubernetes)        │
-        │   ├─ API server          │
-        │   ├─ containerd (runtime)│
-        │   ├─ flannel CNI         │
-        │   ├─ Traefik ingress     │
-        │   ├─ workloads/pods      │
-        │   ├─ Postgres (systemd)  │
-        │   ├─ Vector              │
-        │   └─ cloudflared         │
+        ┌────────┴──────────────────┐   ┌──────────────────────┐
+        │  k3s (Kubernetes)        │   │  host (systemd)      │
+        │   ├─ API server          │   │   ├─ Postgres        │
+        │   ├─ containerd (runtime)│   │   ├─ Vector          │
+        │   ├─ flannel CNI         │──►│   └─ cloudflared     │
+        │   ├─ Traefik ingress     │   └──────────────────────┘
+        │   ├─ KEDA (scale-to-0)   │   pods reach Postgres via
+        │   └─ workloads/pods      │   ufw allow 10.42.0.0/16
         └──────────────────────────┘
      (isolation: K8s NetworkPolicy + systemd for host services)
 ```
@@ -124,7 +123,7 @@ Behind home NAT there is already no public inbound, so the real threats are **ot
 Key points:
 
 - **ufw cannot filter by domain.** "allow 443 out" = allow all of 443. Accept that rather than over-engineering an egress proxy.
-- **ufw cannot filter by domain.** "allow 443 out" = allow all of 443. Accept that rather than over-engineering an egress proxy.
+- **ufw must allow k3s' own ranges** (`10.42.0.0/16` pods, `10.43.0.0/16` services) — otherwise deny-incoming blocks pod → host traffic. The k3s API (6443) is LAN-only.
 - **k3s uses its own CNI (flannel) + iptables.** Avoid adding custom nftables egress chains — they clash with k3s's networking (this exact clash broke apt/git/faasd earlier). Keep the firewall to ufw inbound-only.
 - **In-cluster isolation via K8s NetworkPolicy;** host services (Postgres, Vector) run under systemd with unprivileged users.
 - **Admin access is LAN-only** (SSH). No VPN/Tailscale — the only tunnel is Cloudflare, for *public* app exposure (deferred to the end).
@@ -146,7 +145,7 @@ Key points:
 ├── k8s/                 # Kubernetes manifests (Deployments, Services, Ingress)
 ├── scripts/
 │   ├── mac/             # control-machine scripts (install-toolchain.sh)
-│   └── server/          # server scripts (bootstrap, brightness, battery, enable-services)
+│   └── server/          # server scripts (create-ansible-user, install-keda, brightness, battery, enable-services)
 └── docs/                # runbooks, decisions
 ```
 
@@ -162,14 +161,18 @@ Key points:
 # 1. Install toolchain (on your control machine)
 sh scripts/mac/install-toolchain.sh
 
-# 2. Provision the host (Ansible)
-ansible-playbook -i hosts.yml ansible/site.yml
+# 2. Create the 'ansible' user (on the server, once) — SSH key + passwordless sudo
+sudo sh scripts/server/create-ansible-user.sh
 
-# 3. Install Kubernetes (k3s) on the server
-sudo sh scripts/server/bootstrap-k8s.sh
+# 3. Provision the host + install Kubernetes (k3s) — Ansible, from the Mac
+ansible-playbook -i ansible/hosts.yml ansible/site.yml
 
-# 4. Deploy a workload
-kubectl create deployment nginx --image=nginx
+# 4. Install KEDA (scale-to-zero functions)
+sudo sh scripts/server/install-keda.sh
+
+# 4. Deploy a scale-to-zero function
+kubectl apply -f k8s/myapp.yaml          # Deployment + Service
+kubectl apply -f k8s/myapp-scaledobject.yaml
 ```
 
 ## License

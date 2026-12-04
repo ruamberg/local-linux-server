@@ -6,7 +6,7 @@ Vector is a **data pipeline tool** — a "log/metrics shipper." It continuously 
 
 ## What it does here
 
-- **Reads** logs from `journald` (see `systemd.md`) and from faasd function logs.
+- **Reads** logs from `journald` (see `systemd.md`) and from k3s pod logs (`/var/log/pods`).
 - **Reads/scrapes** metrics.
 - **Writes** them into **Postgres** (see `postgres.md`) — fulfilling the "logs/metrics in Postgres" goal.
 

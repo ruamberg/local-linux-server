@@ -8,7 +8,6 @@
       - unattended-upgrades
       - curl
       - ufw
-      - nftables
       - systemd-resolved
     state: present
     update_cache: true
@@ -23,28 +22,53 @@
     enabled: true
     state: started
 
-- name: Harden SSH — disable password + root login
-  ansible.builtin.lineinfile:
-    path: /etc/ssh/sshd_config
-    regexp: "{{ item.regexp }}"
-    line: "{{ item.line }}"
+# sshd uses the FIRST value it reads for each keyword, and sshd_config.d/*.conf
+# is included at the top of sshd_config in lexical order. So a 00- drop-in
+# beats cloud-init's 50-cloud-init.conf (which re-enables passwords), and
+# edits to sshd_config itself never win. Verify: sudo sshd -T | grep -i auth
+- name: Harden SSH — key-only, no root login
+  ansible.builtin.copy:
+    dest: /etc/ssh/sshd_config.d/00-hardening.conf
+    mode: "0644"
+    content: |
+      PasswordAuthentication no
+      KbdInteractiveAuthentication no
+      PermitRootLogin no
+  notify: restart ssh
+
+- name: Create systemd drop-in dirs
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0755"
   loop:
-    - { regexp: '^#?PasswordAuthentication', line: 'PasswordAuthentication no' }
-    - { regexp: '^#?PermitRootLogin', line: 'PermitRootLogin no' }
-  notify: restart sshd
+    - /etc/systemd/logind.conf.d
+    - /etc/systemd/journald.conf.d
+
+- name: Ignore the lid switch (runs lid-closed, headless)
+  ansible.builtin.copy:
+    dest: /etc/systemd/logind.conf.d/lid.conf
+    mode: "0644"
+    content: |
+      [Login]
+      HandleLidSwitch=ignore
+      HandleLidSwitchExternalPower=ignore
+      HandleLidSwitchDocked=ignore
+  # ponytail: no handler — restarting logind can drop sessions; applies on next boot.
+
+- name: Cap journald disk usage (128 GB disk fills silently otherwise)
+  ansible.builtin.copy:
+    dest: /etc/systemd/journald.conf.d/size.conf
+    mode: "0644"
+    content: |
+      [Journal]
+      SystemMaxUse=500M
+  notify: restart journald
 
 - name: Enable unattended-upgrades (security only)
-  ansible.builtin.apt:
+  ansible.builtin.systemd:
     name: unattended-upgrades
-    state: present
+    enabled: true
+    state: started
 
-# TODO (TASKS.md Phase 1): lid-closed / HandleLidSwitch, mbpfan thermals,
-# auto power-on (RTC). These are hardware-specific and belong here once the
-# stock Ubuntu install (a 2017 A1708, no T2 chip) is verified bootable.
-
-- name: Ensure a deploy user exists
-  ansible.builtin.user:
-    name: deploy
-    shell: /bin/bash
-    groups: sudo
-    append: true
+# TODO: mbpfan thermals, auto power-on after power loss (RTC).

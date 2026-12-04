@@ -22,14 +22,14 @@ Turn a **MacBook Pro 13" 2017 (A1708 / EMC 3164 / `MacBookPro14,1`)**, 8 GB RAM 
   - Cost: $0 for personal use; watch ~$12/mo Actions compute (private) and 500 MB GHCR storage.
 - **Postgres** = bare `postgres` via systemd (no CNPG operator for now). Used for app data **and** logs/metrics.
 - **Vector** ships logs/metrics → Postgres (kept, with **short retention**).
-- **Scale-to-zero is NOT native to k3s** (that was faasd's feature). It's a deferred optional add-on via Knative/KEDA if the idle-RAM goal ever returns.
-- Toolchain on the control machine: **Ansible** + **kubectl** + **pgcli** + **sops/age**, all installed via **Homebrew/pipx** (`scripts/mac/install-toolchain.sh`). **mise was removed**. Host config is Ansible-only.
-- **Ingress:** **Traefik** (bundled with k3s), not Caddy. **Networking:** ufw deny-inbound + allow ssh/80/443. Cloudflare Tunnel deferred to the end.
+- **KEDA provides scale-to-zero on top of k3s.** KEDA (CNCF autoscaler) + its HTTP add-on scales Deployments to **0 replicas** when idle and back up on HTTP traffic — the "functions don't waste RAM" goal, now built on Kubernetes. Knative was considered but its 6 GB+ single-node requirement is too heavy for 8 GB.
+- Toolchain on the control machine: **Ansible** + **kubectl** + **pgcli** + **sops/age**, plus **helm**, all installed via **Homebrew** (`scripts/mac/install-toolchain.sh`). **mise was removed**. Host config is Ansible-only.
+- **Ingress:** **Traefik** (bundled with k3s), not Caddy. **Networking:** ufw deny-inbound + allow ssh/80/443, 6443 LAN-only, and k3s ranges `10.42/16` + `10.43/16` (required, else pod→host traffic breaks). No egress rules. Cloudflare Tunnel deferred to the end.
 - **No Tailscale/WireGuard** — admin is LAN-only; the Cloudflare tunnel is the *only* tunnel, and it's for public apps, not admin.
 
 ## 4. Sequencing (local-first, public-last)
 
-1. Hardware check → 2. OS install → 3. network/firewall → 4. **k3s (Kubernetes)** → 5. GitHub CI/CD → 6. Postgres+Vector → 7. explore own deployments → 8. Traefik/local polish → 9. Cloudflare Tunnel (public, hardened with Access) → 10. USB backup (optional, last).
+1. Hardware check → 2. OS install → 3. network/firewall → 4. **k3s (Kubernetes)** → 4b. **KEDA** (scale-to-zero) → 5. GitHub CI/CD → 6. Postgres+Vector → 7. explore own functions → 8. Traefik/local polish → 9. Cloudflare Tunnel (public, hardened with Access) → 10. USB backup (optional, last).
 
 **Cloudflare Tunnel → USB backup are DEFERRED to the end, after apps work over local IP.**
 
@@ -43,20 +43,25 @@ These happened during the real install — document them so the next run (or a r
 - **Netplan files must be `chmod 600`** or `netplan apply` warns (they contain the Wi-Fi password).
 - **Console font too small / no editor** — `sudo dpkg-reconfigure console-setup` or `setfont` to enlarge. Settled by SSHing from the Mac instead (Mac terminal is resizable).
 - **Backlight:** kernel logs `i915 ... Skipping intel_backlight registration`, but `acpi_video0` is the *working* control. Manual `echo 0 > /sys/class/backlight/acpi_video0/brightness` blanks it; `scripts/server/brightness.sh` wraps this. Runtime-only (resets on boot).
-- **SSH password-auth "comes back"** — cloud-init writes `50-cloud-init.conf` with `PasswordAuthentication yes`, overriding the hardening. Fix with a `99-hardening.conf` drop-in + editing `50-cloud-init.conf` to `no` + `KbdInteractiveAuthentication no`. Verify with `sudo sshd -T | grep passwordauthentication` (must show `no`). Now **key-only**.
-- **Timezone** set to `Etc/GMT-1` (UTC+1 fixed, no DST).
+- **SSH password-auth "comes back"** — cloud-init writes `50-cloud-init.conf` with `PasswordAuthentication yes`, overriding the hardening. sshd keeps the **first** value it reads and drop-ins load alphabetically, so `50-cloud-init.conf` beats a `99-*` drop-in. Fix: drop-in named **`00-hardening.conf`** (what the Ansible `base` role writes) with `PasswordAuthentication no` + `KbdInteractiveAuthentication no` + `PermitRootLogin no`. Verify with `sudo sshd -T | grep passwordauthentication` (must show `no`). Now **key-only**.
+- **Timezone** target `Etc/GMT-1` (UTC+1 fixed, no DST), enforced by the Ansible `base` role. (Found still `UTC` on 2026-12-04 — the manual step never stuck.)
 - **No LUKS** (no auto-unlock on pre-T2 hardware; breaks unattended reboot).
 - **`su` fails** by design (root is locked); use `sudo`.
-- **Ansible `Missing sudo password`** — `ansible_become: true` forces sudo, but the ansible user isn't a passwordless sudoer. Fix: run `ansible-playbook ... --ask-become-pass` (or grant `NOPASSWD` sudo). Do **not** hardcode `ansible_become_password` in a public repo.
-- **faasd was abandoned** — it fought us repeatedly (dead `get.faasd.com`, containerd "text file busy", `CHDIR` crash, and persistent CNI flapping where LAN connections intermittently timed out with a *silent* journal). **Decision: pivot to k3s (Kubernetes) to follow industry standard.** See `scripts/server/teardown-faasd.sh` + `scripts/server/bootstrap-k8s.sh`. Key faasd gotchas for the record: no `/healthz` endpoint (use `/system/functions`, which returns `401` until auth), and clean reinstall needs `rm -rf /var/lib/cni /etc/cni`.
+- **Ansible `Missing sudo password`** — `ansible_become: true` forces sudo and `ruamberg` needs a password. Interim fix was a gitignored `.env` (`ANSIBLE_BECOME_PASS`). **Final (2026-12-04): dedicated `ansible` user**, SSH key + `NOPASSWD` sudo, created by `scripts/server/create-ansible-user.sh`. Inventory: `ansible_user: ansible`, `admin_user: ruamberg` (kubeconfig owner). Claude is denied reading `.env` (`.claude/settings.json`).
+- **faasd was abandoned** — it fought us repeatedly (dead `get.faasd.com`, containerd "text file busy", `CHDIR` crash, and persistent CNI flapping where LAN connections intermittently timed out with a *silent* journal). **Decision: pivot to k3s (Kubernetes) to follow industry standard.** (The faasd teardown/bootstrap scripts were deleted after the pivot; see git history.) Key faasd gotchas for the record: no `/healthz` endpoint (use `/system/functions`, which returns `401` until auth), and clean reinstall needs `rm -rf /var/lib/cni /etc/cni`.
 
 ## 6. Open todos / unsettled items
 
-- **Vector** kept (logs/metrics short retention). If it becomes heavy, revisit SQL-over-logs vs `journalctl`.
+- **Vector** live since 2026-12-04: journald → `logs.journal` (unix socket, peer auth, 7-day retention via systemd timer). Pod logs + metrics not yet shipped.
+- **Minimized image has no `cron`** — use systemd timers.
+- **Server is on Wi-Fi** (`wlp2s0` = .100), not the Ethernet adapter — likely cause of flaky `no route to host`.
+- **faasd leftovers:** disabled `faasd`, `faasd-provider`, `containerd` unit files + `openfaas0` bridge still exist (inactive). Clean up when convenient.
+- **Root LV is only 54 GB of the 128 GB SSD** — `lvextend -r -l +100%FREE` when needed.
 - **LUKS** was explicitly skipped (no auto-unlock on pre-T2; breaks unattended reboot).
 - **Screen-blank automation** was attempted and reverted (udev lid match didn't fire); manual brightness via `scripts/server/brightness.sh` works.
 - **Static vs DHCP-reserved IP** — leaning router reservation over static-in-netplan (safer, no collisions).
-- Timezone set to **Etc/GMT-1** (UTC+1 fixed, no DST). Timezone default in `ansible/roles/base` still says `America/Sao_Paulo` — needs updating if it matters.
+- **CI/CD pull mechanism** undecided (TASKS Phase 5): proposed systemd timer `git pull && kubectl apply -k`, alt. self-hosted runner on the private repo only.
+- **KEDA** not installed yet; its ~300 MB baseline only pays off with many idle functions — install with the first real function.
 
 ## 7. Repo files (current)
 
@@ -66,9 +71,9 @@ README.md         # the source-of-truth doc + "keep docs in sync" rule
 TASKS.md          # phased plan (11 phases)
 UBUNTU-INSTALL.md # standalone install guide
 MEMORY.md         # this file
-ansible/          # roles: base, network, k3s, postgres, vector, cloudflared, backup
-tools/            # INTRO.md, TOOLS.md + 15 numbered per-tool docs (01-15, incl. 06-kubernetes, 07-kubectl)
-scripts/          # mac/install-toolchain.sh; server/{bootstrap-k8s,teardown-faasd,bootstrap-server,brightness,battery,……}.sh
+ansible/          # roles: base, network, k3s, postgres, vector (real, applied 2026-12-04); cloudflared, backup (stubs)
+tools/            # INTRO.md, TOOLS.md + 16 numbered per-tool docs (01-16)
+scripts/          # mac/install-toolchain.sh; server/{install-keda,enable-services,brightness,battery}.sh
 ```
 
 ## 8. Important rules established
@@ -84,3 +89,6 @@ scripts/          # mac/install-toolchain.sh; server/{bootstrap-k8s,teardown-faa
 - Ethernet adapter: `enx00e04c680023` (ASIX AX88179). Wi-Fi: `wlp2s0`.
 - Netplan files live under `/etc/netplan/` (must be `chmod 600`).
 - Backlight at `acpi_video0`; battery likely at `BAT0` (unconfirmed).
+- k3s `v1.37.3+k3s1` installed and Ready (2026-12-04); idle node ~950 Mi RAM. Mac `~/.kube/config` points at `https://192.168.178.100:6443`.
+- ufw on 2026-12-04 still had faasd-era `8080` and unrestricted `6443` open to Anywhere; the `network` role deletes both.
+- Seen 2026-12-04: Mac → server intermittently `no route to host` (ping fails, TCP works on retry) — watch for flaky LAN/ARP.

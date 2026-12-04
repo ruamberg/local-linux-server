@@ -1,7 +1,47 @@
 ---
-# Postgres via systemd (TASKS.md Phase 6). Stub.
-# Scope: memory-tuned postgres, app DB + logs/metrics DB, partitioning/TimescaleDB,
-#   retention (drop old partitions/WAL).
-- name: postgres role placeholder
-  ansible.builtin.debug:
-    msg: "postgres role not yet implemented — see TASKS.md Phase 6"
+# Postgres 16 via systemd (TASKS.md Phase 6) — app data + logs.
+# Pods reach it at the node; LAN can't (ufw has no 5432 rule, default deny).
+
+- name: Install Postgres (+ psycopg2 for Ansible's postgres modules)
+  ansible.builtin.apt:
+    name: [postgresql, python3-psycopg2]
+    state: present
+
+# Sized for 8 GB shared with k3s + workloads.
+- name: Tune Postgres (conf.d is included by Ubuntu's postgresql.conf)
+  ansible.builtin.copy:
+    dest: /etc/postgresql/16/main/conf.d/10-server.conf
+    mode: "0644"
+    content: |
+      # Managed by Ansible (roles/postgres)
+      # '*' so pods can connect via the node/cni0 IP whenever k3s comes up;
+      # access is gated by ufw (no 5432 from the LAN) + pg_hba below.
+      listen_addresses = '*'
+      max_connections = 50
+      shared_buffers = 512MB
+      effective_cache_size = 2GB
+      work_mem = 8MB
+      maintenance_work_mem = 128MB
+  notify: restart postgresql
+
+- name: Allow k3s pods (password auth only)
+  community.postgresql.postgresql_pg_hba:
+    dest: /etc/postgresql/16/main/pg_hba.conf
+    contype: host
+    databases: all
+    users: all
+    source: 10.42.0.0/16
+    method: scram-sha-256
+  notify: reload postgresql
+
+- name: Postgres running at boot
+  ansible.builtin.systemd:
+    name: postgresql
+    enabled: true
+    state: started
+
+- name: Databases
+  community.postgresql.postgresql_db:
+    name: "{{ item }}"
+  loop: [apps, logs]
+  become_user: postgres
