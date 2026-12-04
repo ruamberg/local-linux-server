@@ -8,6 +8,7 @@
 #   ansible          — host provisioning
 #   kubectl          — Kubernetes CLI (talks to k3s on the server)
 #   helm             — Kubernetes package manager (KEDA charts)
+#   k9s              — terminal UI for the cluster (pods, logs, shells)
 #   pgcli            — Postgres client
 #   age              — secrets encryption, used by sops
 #   sops             — secret rotation/encryption
@@ -27,12 +28,13 @@ command -v brew >/dev/null 2>&1 || {
 }
 
 log "Install all toolchain tools via Homebrew"
-brew install ansible kubectl helm pgcli age sops
+brew install ansible kubectl helm k9s pgcli age sops
 
 log "Verify the toolchain"
 echo "ansible:   $(ansible --version 2>/dev/null | sed -n '1p' || echo 'n/a')"
 echo "kubectl:   $(kubectl version --client 2>/dev/null | sed -n '1p' || echo 'n/a')"
 echo "helm:      $(helm version --short 2>/dev/null || echo 'n/a')"
+echo "k9s:       $(k9s version --short 2>/dev/null | sed -n '1s/Version *//p' || echo 'n/a')"
 echo "pgcli:     $(pgcli --version 2>/dev/null || echo 'n/a')"
 echo "age:       $(age --version 2>/dev/null || echo 'n/a')"
 echo "sops:      $(sops --version 2>/dev/null || echo 'n/a')"

@@ -2,7 +2,7 @@
 
 ## What it is (beginner)
 
-Your Mac needs the *client* tools that manage the server: `ansible`, `kubectl`, `helm`, `pgcli`, `age`, `sops`. Instead of a dedicated version manager, this project installs them all with **one script** using **Homebrew**.
+Your Mac needs the *client* tools that manage the server: `ansible`, `kubectl`, `helm`, `k9s`, `pgcli`, `age`, `sops`. Instead of a dedicated version manager, this project installs them all with **one script** using **Homebrew**.
 
 - **Homebrew** — the macOS package manager (`brew install <tool>`).
 
@@ -12,7 +12,8 @@ Your Mac needs the *client* tools that manage the server: `ansible`, `kubectl`, 
   ```sh
   sh scripts/mac/install-toolchain.sh
   ```
-- The script installs `ansible`, `kubectl`, `helm`, `pgcli`, `age`, `sops` via Homebrew.
+- The script installs `ansible`, `kubectl`, `helm`, `k9s`, `pgcli`, `age`, `sops` via Homebrew.
+- **k9s** is the cluster UI: a terminal app using your `~/.kube/config`. Run `k9s`; `:pods`, `0` = all namespaces, `l` = logs, `s` = shell, `?` = help, `:q` = quit. (The Rancher web UI is deliberately not installed — ~1–2 GB RAM, overkill for one node.)
 
 ## Why not mise
 
