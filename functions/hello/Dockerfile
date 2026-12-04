@@ -2,7 +2,9 @@
 FROM golang:1-alpine AS build
 WORKDIR /src
 COPY go.mod main.go ./
-RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /hello .
+# ponytail: resolves deps (pgx) at build time because go.sum isn't committed
+# (no Go on the Mac yet). Commit go.sum once Go is installed, then drop `tidy`.
+RUN go mod tidy && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /hello .
 
 FROM scratch
 LABEL org.opencontainers.image.source=https://github.com/ruamberg/local-linux-server

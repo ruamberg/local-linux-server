@@ -1,0 +1,46 @@
+---
+# One database + role per app, password generated here and stored ONLY in the
+# k8s Secret '<app>-db' (namespace apps) — never in Git, never on the Mac.
+# Pods get PGUSER/PGPASSWORD/PGDATABASE from the Secret, PGHOST = node IP.
+
+- name: "{{ app }}: does the Secret already exist?"
+  ansible.builtin.command: k3s kubectl -n apps get secret {{ app }}-db -o name
+  register: app_secret
+  failed_when: false
+  changed_when: false
+  check_mode: false
+
+- name: "{{ app }}: generate a password (first run only)"
+  ansible.builtin.set_fact:
+    app_password: "{{ lookup('password', '/dev/null length=32 chars=ascii_letters,digits') }}"
+  when: app_secret.rc != 0
+  no_log: true
+
+- name: "{{ app }}: DB role (password set only when the Secret is new)"
+  community.postgresql.postgresql_user:
+    name: "{{ app }}"
+    password: "{{ app_password if app_secret.rc != 0 else omit }}"
+  become_user: postgres
+  no_log: true
+
+- name: "{{ app }}: database owned by its role"
+  community.postgresql.postgresql_db:
+    name: "{{ app }}"
+    owner: "{{ app }}"
+  become_user: postgres
+
+- name: "{{ app }}: store the credentials as a k8s Secret"
+  ansible.builtin.command:
+    cmd: k3s kubectl apply -f -
+    stdin: |
+      apiVersion: v1
+      kind: Secret
+      metadata:
+        name: {{ app }}-db
+        namespace: apps
+      stringData:
+        PGUSER: {{ app }}
+        PGDATABASE: {{ app }}
+        PGPASSWORD: {{ app_password }}
+  when: app_secret.rc != 0
+  no_log: true

@@ -1,7 +1,8 @@
 ---
 # Vector -> Postgres (TASKS.md Phase 6). Runs after the postgres role.
-# ponytail: journald only. Pod stdout (/var/log/pods, root-only) and
-# host metrics are the next sources to add.
+# Sources: journald -> logs.journal, pod stdout/stderr of namespace 'apps'
+# (/var/log/pods/apps_*) -> logs.app_logs.
+# ponytail: host metrics not shipped yet.
 
 - name: Install Vector (apt repo was added during the manual install)
   ansible.builtin.apt:
@@ -14,7 +15,7 @@
     login_db: logs
   become_user: postgres
 
-- name: logs.journal table
+- name: logs.journal + logs.app_logs tables
   community.postgresql.postgresql_query:
     login_db: logs
     query: |
@@ -27,6 +28,16 @@
       );
       CREATE INDEX IF NOT EXISTS journal_ts ON journal USING brin (timestamp);
       ALTER TABLE journal OWNER TO vector;
+      CREATE TABLE IF NOT EXISTS app_logs (
+        timestamp timestamptz NOT NULL,
+        namespace text,
+        pod       text,
+        container text,
+        stream    text,
+        message   text
+      );
+      CREATE INDEX IF NOT EXISTS app_logs_ts ON app_logs USING brin (timestamp);
+      ALTER TABLE app_logs OWNER TO vector;
   become_user: postgres
   changed_when: false   # idempotent DDL
 
@@ -46,6 +57,7 @@
         Type=oneshot
         User=postgres
         ExecStart=/usr/bin/psql -d logs -qc "DELETE FROM journal WHERE timestamp < now() - interval '7 days'"
+        ExecStart=/usr/bin/psql -d logs -qc "DELETE FROM app_logs WHERE timestamp < now() - interval '7 days'"
     - ext: timer
       content: |
         [Unit]
@@ -77,13 +89,17 @@
     state: directory
     mode: "0755"
 
-- name: Cap Vector memory (8 GB box)
+# CAP_DAC_READ_SEARCH = read any file (pod logs in /var/log/pods are root-only),
+# no write/exec as root. Standard for log shippers.
+- name: Cap Vector memory (8 GB box) + let it read pod logs
   ansible.builtin.copy:
     dest: /etc/systemd/system/vector.service.d/limits.conf
     mode: "0644"
     content: |
       [Service]
       MemoryMax=256M
+      AmbientCapabilities=CAP_DAC_READ_SEARCH
+      CapabilityBoundingSet=CAP_DAC_READ_SEARCH
   notify: restart vector
 
 - name: Vector running at boot

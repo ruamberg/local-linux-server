@@ -1,9 +1,17 @@
-# Managed by Ansible (roles/vector). journald -> Postgres logs.journal
+# Managed by Ansible (roles/vector).
+#   journald                      -> Postgres logs.journal
+#   pod logs of namespace 'apps'  -> Postgres logs.app_logs
 data_dir: /var/lib/vector
 
 sources:
   journald:
     type: journald   # the vector user is in the systemd-journal group
+
+  # Pod stdout/stderr, written by containerd as /var/log/pods/<ns>_<pod>_<uid>/<container>/N.log
+  # (readable thanks to CAP_DAC_READ_SEARCH in the systemd drop-in).
+  pods:
+    type: file
+    include: [/var/log/pods/apps_*/*/*.log]
 
 transforms:
   shape:
@@ -20,6 +28,24 @@ transforms:
         "message": to_string(.message) ?? encode_json(.message)
       }
 
+  # CRI line: "<RFC3339 time> <stdout|stderr> <F|P> <message>"
+  # ponytail: partial lines (P, >16 KB) are stored as separate rows, not merged.
+  shape_pods:
+    type: remap
+    inputs: [pods]
+    drop_on_error: true
+    source: |
+      f = parse_regex!(.file, r'^/var/log/pods/(?P<ns>[^_]+)_(?P<pod>[^_]+)_[^/]+/(?P<container>[^/]+)/')
+      l = parse_regex!(.message, r'^(?P<ts>\S+) (?P<stream>stdout|stderr) \S+ (?P<msg>.*)$')
+      . = {
+        "timestamp": parse_timestamp!(l.ts, "%+"),
+        "namespace": f.ns,
+        "pod": f.pod,
+        "container": f.container,
+        "stream": l.stream,
+        "message": l.msg
+      }
+
 sinks:
   postgres:
     type: postgres
@@ -27,3 +53,9 @@ sinks:
     # unix socket + peer auth: OS user 'vector' = DB role 'vector', no password
     endpoint: postgres://vector@localhost/logs?host=/var/run/postgresql
     table: journal
+
+  postgres_pods:
+    type: postgres
+    inputs: [shape_pods]
+    endpoint: postgres://vector@localhost/logs?host=/var/run/postgresql
+    table: app_logs

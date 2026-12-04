@@ -45,3 +45,10 @@
     name: "{{ item }}"
   loop: [apps, logs]
   become_user: postgres
+
+# Needs namespace 'apps' (deployer role runs earlier in site.yml).
+- name: Per-app databases + credentials Secret
+  ansible.builtin.include_tasks: app_db.yml
+  loop: "{{ postgres_apps }}"
+  loop_control:
+    loop_var: app

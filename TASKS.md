@@ -192,7 +192,9 @@ kubectl get httpscaledobjects   # confirm it's created
 
 ---
 
-## Phase 5 — Git + CI/CD (react to Git pushes) `[-]`
+## Phase 5 — Git + CI/CD (react to Git pushes) ✅ done
+
+> Live since 2026-12-04: `curl http://192.168.178.100/hello` → `hello world`.
 
 **Decision (2026-12-04):** this repo is **public** and stays public, so **no self-hosted runner** (a fork PR could run code on the server). Deploys are **pull-based**:
 
