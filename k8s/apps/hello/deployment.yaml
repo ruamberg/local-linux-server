@@ -19,7 +19,7 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: hello
-          image: ghcr.io/ruamberg/local-linux-server/hello:latest
+          image: ghcr.io/ruamberg/local-linux-server/hello:583597f8b139
           ports:
             - containerPort: 8080
           readinessProbe:
