@@ -30,7 +30,9 @@ jobs:
           TAG="${GITHUB_SHA::12}"
           echo "TAG=$TAG" >> "$GITHUB_ENV"
           echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
-          docker build -t "$IMAGE:$TAG" -t "$IMAGE:latest" functions/hello
+          # No provenance/SBOM attestations: GHCR accepted the attestation but
+          # 'denied' the index wrapping it. A plain single-arch image is all k3s needs.
+          docker build --provenance=false --sbom=false -t "$IMAGE:$TAG" -t "$IMAGE:latest" functions/hello
           docker push "$IMAGE:$TAG"
           docker push "$IMAGE:latest"
 
