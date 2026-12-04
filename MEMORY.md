@@ -52,7 +52,9 @@ These happened during the real install — document them so the next run (or a r
 
 ## 6. Open todos / unsettled items
 
-- **Vector** live since 2026-12-04: journald → `logs.journal` (unix socket, peer auth, 7-day retention via systemd timer). Pod logs + metrics not yet shipped.
+- **Vector** live since 2026-12-04: journald → `logs.journal`, pod logs of ns `apps` → `logs.app_logs` (unix socket, peer auth, 7-day retention via systemd timer, `CAP_DAC_READ_SEARCH` to read root-only `/var/log/pods`). Host metrics not yet shipped.
+- **App DB pattern (2026-12-04):** `postgres_apps` in hosts.yml → DB + role per app; password generated on the server, stored only in k8s Secret `apps/<app>-db`; pods use `PGHOST=status.hostIP`. `hello` uses it (`hello.visits`).
+- **Scratch images + rollouts:** use `lifecycle.preStop.sleep` (no `sleep` binary in scratch) or rollouts 502 briefly.
 - **Minimized image has no `cron`** — use systemd timers.
 - **Server is on Wi-Fi** (`wlp2s0` = .100), not the Ethernet adapter — likely cause of flaky `no route to host`.
 - **faasd leftovers:** disabled `faasd`, `faasd-provider`, `containerd` unit files + `openfaas0` bridge still exist (inactive). Clean up when convenient.

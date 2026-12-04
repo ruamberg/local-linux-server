@@ -229,21 +229,26 @@ journalctl -u deployer -n 20
 
 ---
 
-## Phase 6 — Postgres (apps + logs/metrics) ✅ done (logs) · metrics `[ ]`
+## Phase 6 — Postgres (apps + logs/metrics) ✅ done · host metrics `[ ]`
 
 `[playbook] --tags postgres,vector`. What's on the server:
 
 - **Postgres 16** (systemd), tuned for 8 GB (`conf.d/10-server.conf`: 512 MB shared_buffers, 50 connections). DBs `apps` + `logs`.
 - **Pods → host Postgres:** `listen_addresses='*'`, `pg_hba` allows `10.42.0.0/16` with scram-sha-256, ufw allows `10.42.0.0/16`. The LAN **cannot** reach 5432 (no ufw rule).
 - **Vector** (systemd, `MemoryMax=256M`): journald (info and above) → `logs.journal` (timestamp, host, unit, priority, message) over the unix socket, peer auth as DB role `vector` — no password.
-- **Retention:** `logs-retention.timer` deletes rows older than 7 days, daily 03:15.
+- **Retention:** `logs-retention.timer` deletes rows older than 7 days (`journal` + `app_logs`), daily 03:15.
+- **Per-app databases:** list the app in `postgres_apps` (`hosts.yml`) → Ansible creates DB + role `<app>`, generates a password **on the server** and stores it only in the k8s Secret `apps/<app>-db` (`PGUSER`/`PGPASSWORD`/`PGDATABASE`). The Deployment adds `PGHOST` = node IP via the downward API (`status.hostIP`). Run the `postgres` role **before** pushing an app that needs its Secret.
+- **App logs:** Vector tails `/var/log/pods/apps_*` (needs `CAP_DAC_READ_SEARCH` — pod logs are root-only), parses the CRI line → `logs.app_logs` (timestamp, namespace, pod, container, stream, message).
+- **Example — `hello`:** records every request in `hello.visits` and logs `level=info msg=visit n=N path=…`.
 
 ```sh
 # on the server — peek at logs
 sudo -u postgres psql -d logs -c "select timestamp, unit, message from journal order by timestamp desc limit 20"
+sudo -u postgres psql -d logs -c "select timestamp, pod, message from app_logs order by timestamp desc limit 20"
+sudo -u postgres psql -d hello -c "select * from visits order by id desc limit 10"
 ```
 
-Next (not done): pod stdout (`/var/log/pods`, root-only) and host metrics as extra Vector sources; daily partitions if `journal` grows large.
+Next (not done): host metrics as a Vector source; daily partitions if the log tables grow large.
 
 ---
 

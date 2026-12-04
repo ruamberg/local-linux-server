@@ -32,6 +32,11 @@ spec:
             - secretRef: { name: hello-db }
           readinessProbe:
             httpGet: { path: /healthz, port: 8080 }
+          # Keep serving 5s after removal from Traefik's endpoints before SIGTERM —
+          # otherwise in-flight routing hits a dead pod (502) during rollouts.
+          lifecycle:
+            preStop:
+              sleep: { seconds: 5 }
           resources:
             requests: { cpu: 10m, memory: 16Mi }
             limits: { memory: 64Mi }
