@@ -60,7 +60,7 @@ These happened during the real install — document them so the next run (or a r
 - **LUKS** was explicitly skipped (no auto-unlock on pre-T2; breaks unattended reboot).
 - **Screen-blank automation** was attempted and reverted (udev lid match didn't fire); manual brightness via `scripts/server/brightness.sh` works.
 - **Static vs DHCP-reserved IP** — leaning router reservation over static-in-netplan (safer, no collisions).
-- **CI/CD (Phase 5) decided 2026-12-04:** hosted Actions builds `functions/<fn>` → GHCR + bot-commits the image tag into `k8s/apps/<fn>/`; server `deployer.timer` (Ansible role `deployer`, user `deployer`, kubeconfig RBAC-limited to namespace `apps`) pulls + `kubectl apply -R -f k8s/apps` every 2 min. GHCR packages must be public (no pull secret).
+- **CI/CD (Phase 5) decided 2026-12-04:** hosted Actions builds `functions/<fn>` → GHCR + bot-commits the image tag into `k8s/apps/<fn>/`; server `deployer.timer` (Ansible role `deployer`, user `deployer`, kubeconfig RBAC-limited to namespace `apps`) pulls + `kubectl apply -R -f k8s/apps` every 2 min. GHCR packages must be public (no pull secret) and named `ghcr.io/<owner>/<repo>/<fn>` — a bare `ghcr.io/<owner>/<fn>` push is `denied` for GITHUB_TOKEN.
 - **KEDA** not installed yet; its ~300 MB baseline only pays off with many idle functions — install with the first real function.
 
 ## 7. Repo files (current)

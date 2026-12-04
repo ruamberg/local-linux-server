@@ -198,7 +198,7 @@ kubectl get httpscaledobjects   # confirm it's created
 
 ```
 push to main (functions/hello/**)
-  └─► GitHub Actions (hosted): build image → ghcr.io/ruamberg/hello:<sha>
+  └─► GitHub Actions (hosted): build image → ghcr.io/ruamberg/local-linux-server/hello:<sha>
         └─► bot commit: k8s/apps/hello/deployment.yaml image → <sha>
               └─► server: deployer.timer (every 2 min) → git pull + kubectl apply -R -f k8s/apps
 ```
@@ -219,7 +219,7 @@ curl http://192.168.178.100/hello          # -> hello world
 journalctl -u deployer -n 20
 ```
 
-> **GHCR package must be public** (the server pulls without credentials). After the first build: GitHub → your profile → Packages → `hello` → Package settings → Change visibility → Public.
+> **GHCR package must be public** (the server pulls without credentials). After the first build: GitHub → your profile → Packages → `local-linux-server/hello` → Package settings → Change visibility → Public.
 >
 > **Your local `main` falls behind** after each build (the bot commits the tag) — `git pull` before your next push.
 >

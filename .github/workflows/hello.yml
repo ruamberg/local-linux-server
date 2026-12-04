@@ -19,7 +19,9 @@ jobs:
   build:
     runs-on: ubuntu-latest
     env:
-      IMAGE: ghcr.io/${{ github.repository_owner }}/hello
+      # Under the repo's namespace: GITHUB_TOKEN may only create packages linked to
+      # this repo (a bare ghcr.io/<owner>/hello push is 'denied').
+      IMAGE: ghcr.io/${{ github.repository }}/hello
     steps:
       - uses: actions/checkout@v4
 
