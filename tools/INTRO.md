@@ -17,8 +17,8 @@ This folder explains every tool used in this project, one file per tool, written
 | 03 | `03-toolchain.md` | How your own Mac gets the right tools (Homebrew/pipx) |
 | 04 | `04-ansible.md` | How the server is configured automatically |
 | 05 | `05-containerd.md` | How containers actually run |
-| 06 | `06-faasd.md` | How functions run and "scale to zero" |
-| 07 | `07-faas-cli.md` | How you deploy functions |
+| 06 | `06-kubernetes.md` | How Kubernetes (k3s) runs your workloads |
+| 07 | `07-kubectl.md` | How you deploy and manage them |
 | 08 | `08-postgres.md` | Where your data lives |
 | 09 | `09-vector.md` | How logs/metrics get into the database |
 | 10 | `10-github-actions.md` | GitHub + hosted CI/CD (build & deploy on push) |

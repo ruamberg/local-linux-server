@@ -4,13 +4,13 @@
 
 `systemd` is the service manager built into Ubuntu Server. It has one job: **keep things running**. It starts services when the server boots, restarts them if they crash, and lets you stop/start/check them.
 
-Every program that runs continuously (faasd, Postgres, Vector, cloudflared) is registered as a **unit** — a "service" — that systemd supervises.
+Every program that runs continuously (k3s, Postgres, Vector, cloudflared) is registered as a **unit** — a "service" — that systemd supervises.
 
 ## What it does here
 
 - Starts all services automatically on boot, in the right order.
 - Restarts a service if it crashes (`Restart=always`).
-- Shows status and logs: `systemctl status postgresql`, `journalctl -u faasd`.
+- Shows status and logs: `systemctl status postgresql`, `journalctl -u k3s`.
 
 ## Key commands
 

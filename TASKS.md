@@ -5,7 +5,7 @@ Ordered implementation plan for transforming the MacBook Pro 13" 2017 (A1708) in
 > Symbols: `[ ]` = not started · `[-]` = in progress · `[x]` = done
 > ⚠️ = decision/risk point to resolve before continuing.
 
-**Scope decision (single operator, local-first):** everything is built and tested over the **local IP first**. Public exposure (Caddy + Cloudflare Tunnel) and off-box backup are **deferred to the end**. No Tailscale/WireGuard — the only tunnel is Cloudflare; admin is **LAN-only**.
+**Scope decision (single operator, local-first):** everything is built and tested over the **local IP first**. Public exposure (Cloudflare Tunnel) and off-box backup are **deferred to the end**. No Tailscale/WireGuard — the only tunnel is Cloudflare; admin is **LAN-only**.
 
 ---
 
@@ -15,8 +15,8 @@ There are **two machines**, but **one source of control**:
 
 | Machine | Role |
 |---------|------|
-| **Control machine** (your Mac) | Runs the toolchain (`install-toolchain.sh`), `ansible` (drives changes), `faas-cli`, `pgcli`. |
-| **Server** (`berg-server`, the laptop) | Everything the project *deploys* lands here: faasd, containerd, Postgres, Vector, Caddy, cloudflared. |
+| **Control machine** (your Mac) | Runs the toolchain (`install-toolchain.sh`), `ansible` (drives changes), `kubectl`, `pgcli`. |
+| **Server** (`berg-server`, the laptop) | Everything the project *deploys* lands here: k3s (Kubernetes), Postgres, Vector, cloudflared. |
 
 **Ansible is the single mechanism** that installs/configures everything **on the server**. It runs *from* the control machine and connects over SSH — Ansible is **agentless** (nothing is installed on the server to run it; it just needs SSH + Python).
 
@@ -43,7 +43,7 @@ Stock Ubuntu 24.04 LTS, headless/lid-closed, SSH key-only (no root), timezone `E
 
 ### 2.1 Install the control-machine toolchain (Mac side — one-time)
 
-Run the repo's one-shot installer (installs ansible, pgcli, faas-cli, age, sops via Homebrew/pipx):
+Run the repo's one-shot installer (installs ansible, kubectl, pgcli, age, sops via Homebrew/pipx):
 
 ```sh
 # on the Mac (control machine)
@@ -125,32 +125,32 @@ sudo systemctl enable --now systemd-resolved
 
 ---
 
-## Phase 4 — Functions (faasd)
+## Phase 4 — Kubernetes (k3s)
 
-Goal: faasd + containerd **on the server**, driven by the `faasd` role.
+Goal: single-node k3s **on the server**, driven by the `k3s` role.
 
-### 4.1 Install faasd on the server
+### 4.1 Install k3s on the server
 
 ```sh
-# [manual] until the faasd role is written (see note)
-curl -sfL https://get.faasd.com | sudo -E sh -
+# [manual] until the k3s role is written — see scripts/server/bootstrap-k8s.sh
+curl -sfL https://get.k3s.io | sudo sh -
 ```
-
-> ⚠️ confirm the current faasd install method/URL against official docs; it has changed across versions.
 
 ### 4.2 Verify on the server
 
 ```sh
-sudo systemctl status faasd
-sudo journalctl -u faasd --no-pager -n 30
+sudo systemctl status k3s
+sudo k3s kubectl get nodes
 ```
 
-### 4.3 Deploy + scale-to-zero (via `faas-cli` from the Mac)
+### 4.3 Deploy a workload (via `kubectl` from the Mac)
 
 ```sh
-# on the Mac (faas-cli talks to the server over its gateway)
-faas-cli store deploy nodeinfo --label com.openfaas.scale.zero=true
-faas-cli list
+# on the Mac (kubectl talks to the server over its kubeconfig)
+export KUBECONFIG=/etc/rancher/k3s/k3s.yaml   # or copy it to ~/.kube/config
+kubectl create deployment nginx --image=nginx
+kubectl expose deployment nginx --port=80 --type=NodePort
+kubectl get pods,svc
 ```
 
 ---
@@ -188,13 +188,13 @@ Use the working infra (Phases 4–5) to move your personal test workflow onto th
 
 ---
 
-## Phase 8 — Local routing (Caddy, defer)
+## Phase 8 — Ingress polish (Traefik, defer)
 
-`[playbook]` after apps proven locally. Manual equivalent:
+k3s bundles **Traefik** as its ingress controller; nothing to install. Configure Ingress resources for workloads once apps are proven locally.
 
 ```sh
-# [manual] on the server
-sudo apt install -y caddy
+# [manual] verify Traefik is running on the server
+sudo systemctl status traefik 2>/dev/null || kubectl -n kube-system get pods | grep traefik
 ```
 
 ---

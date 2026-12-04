@@ -16,7 +16,7 @@ It's how you turn a freshly-installed Ubuntu box into a configured server, repea
 
 - **Inventory** (`hosts.yml`) — the list of servers and how to reach them.
 - **Playbook** (`site.yml`) — the list of steps to run.
-- **Role** (`roles/<name>/tasks/main.yml`) — a reusable group of steps for one concern (postgres, network, faasd…).
+- **Role** (`roles/<name>/tasks/main.yml`) — a reusable group of steps for one concern (postgres, network, k3s…).
 - **Idempotent** — running it twice changes nothing the second time (safe to re-run).
 
 ## Key commands

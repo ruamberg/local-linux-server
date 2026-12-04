@@ -9,7 +9,7 @@ In this project, your MacBook's old macOS is replaced by Ubuntu Server, turning 
 ## What it does here
 
 - Booting the machine and managing the hardware (CPU, RAM, SSD, network).
-- Running all the services (faasd, Postgres…) as background processes.
+- Running all the services (k3s, Postgres…) as background processes.
 - Providing `systemd` (see `systemd.md`) to start/stop/restart those services automatically.
 
 ## Key concepts
@@ -20,7 +20,7 @@ In this project, your MacBook's old macOS is replaced by Ubuntu Server, turning 
 
 ## A beginner's mental model
 
-Ubuntu Server is the *house*. Postgres/faasd are the *appliances* plugged into it. `apt` is the store you buy appliances from; `systemd` is the power strip that turns them on at boot and restarts them if they crash.
+Ubuntu Server is the *house*. Postgres/k3s are the *appliances* plugged into it. `apt` is the store you buy appliances from; `systemd` is the power strip that turns them on at boot and restarts them if they crash.
 
 ## Quick facts
 

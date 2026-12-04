@@ -14,12 +14,13 @@ Three roles, mirroring the old self-hosted design but *outside* the server:
 
 1. **Git hosting** — stores all project code (the source of truth). Being on GitHub means the code survives any failure of *your* server — there's no local Git service to lose.
 2. **GitHub Actions (CI/CD)** — when you `git push`, it triggers a workflow that builds your function image. This is the "reacts to Git deployments" goal.
-3. **GHCR (container registry)** — stores built function images, which `faas-cli` deploys and `containerd` pulls.
+3. **GHCR (container registry)** — stores built app images, which the k3s node pulls via containerd when a Deployment asks for them (see `05-containerd.md` and `06-kubernetes.md`).
 
 ## Key concepts
 
 - **Repository** — a Git project on GitHub.
 - **Workflow** — a YAML file (`.github/workflows/*.yml`) describing the build/deploy steps.
+- **Image** — the built container snapshot pushed to GHCR, tagged with a version the Deployment will reference.
 - **Runner** — the machine that runs your jobs. Here it's GitHub's **hosted runner** (free), not one you maintain.
 - **GHCR** — GitHub's image registry, where built images are pushed and pulled from.
 
@@ -34,7 +35,7 @@ Three roles, mirroring the old self-hosted design but *outside* the server:
 Because GitHub is **external**, it can't reach your *closed* server directly. So deployment is **pull-based**, not push-based:
 
 - GitHub Actions builds the image and pushes it to GHCR (nothing needs to reach *in*).
-- Your server then **pulls** the new image and deploys it — triggered by a small outbound poller (or a GHCR webhook over an outbound connection) that runs `faas-cli deploy` when a new image tag appears.
+- Your server then **pulls** the new image and rolls it out — triggered by a small outbound poller (or a GHCR webhook over an outbound connection) that runs `kubectl apply` / `kubectl rollout restart` when a new image tag appears (see `07-kubectl.md`).
 
 This matters for the "closed network" goal: the server only ever makes **outbound** connections to GitHub/GHCR.
 
@@ -43,7 +44,7 @@ This matters for the "closed network" goal: the server only ever makes **outboun
 GitHub is the **factory located off-site**:
 - It keeps your blueprints (repos).
 - When you push a change, its hosted machines (Actions) build the product and shelve it (GHCR).
-- Your server — the *storefront* — phones the factory to say "send me the latest product," then puts it on the shelf.
+- Your server — the *storefront* — phones the factory to say "send me the latest product," then k3s swaps it onto the shelf (rolls out the new image).
 
 ## Why this matters here
 

@@ -32,29 +32,29 @@ That's a lot. But notice the hardest constraint hiding in the middle: **8 GB of 
 
 ---
 
-## Decision 2 — No Kubernetes. Here's the honest reason.
+## Decision 2 — Kubernetes, the light edition. Here's the honest reason.
 
 This is the most important decision in the whole project, so let's be straight about it.
 
-The original goal said "Kubernetes." Kubernetes is wonderful — but it's a *big* program that permanently holds onto RAM just to run itself (the "control plane"), even when your apps are idle. On a normal server with 16–32 GB, that's fine. On **8 GB**, that permanent cost is the very thing we're trying to avoid.
+The original goal said "functions that scale to zero" — an app that uses *zero* RAM when idle. That's a lovely idea, but it isn't how standard Kubernetes works. And standard Kubernetes is a *big* program that permanently holds RAM just to run itself (the "control plane"). On a normal server with 16–32 GB, that's fine; on **8 GB** it matters.
 
-**So we chose faasd instead** — a tiny single program that runs "functions" (small bits of code) and, crucially, **stops them completely when nobody's using them** (called "scale to zero"). Idle app = zero RAM. That's the whole memory trick in one idea.
+**So we chose k3s** — a *single-node* build of Kubernetes, bundled from one small binary, that keeps the full Kubernetes experience while trimming the overhead of a heavyweight cluster. The accepted tradeoff is that the control plane still costs roughly **300–500 MB** of RAM on this box, even when your apps are idle.
 
-**The beginner takeaway:** we traded Kubernetes' power for faasd's *frugality*. On 8 GB, frugality wins. The cost (which we accept deliberately) is losing Kubernetes' convenient ecosystem — we drive deployments with simpler tools instead.
+**The beginner takeaway:** we traded "scale to zero" for Kubernetes' *power and ecosystem*, and we run k3s — the lightest honest way to get it — so the cost stays bearable on 8 GB. Scale-to-zero is no longer a built-in; it's a **deferred, optional** extra you can bolt on later with **Knative** or **KEDA** if you decide the idle RAM matters.
 
-> Read `06-faasd.md` to really get "scale to zero." It's the heart of the project.
+> Read `06-kubernetes.md` to really get k3s and the control-plane tradeoff. It's the heart of the project.
 
 ---
 
-## Decision 3 — Functions on demand: faasd + containerd
+## Decision 3 — Running workloads: k3s + containerd
 
-**What we chose:** `faasd` talks to `containerd` to actually run each function as a container.
+**What we chose:** k3s talks to `containerd` to actually run each workload as a container.
 
 **Why, in plain words:**
-- `containerd` = the **engine** that runs containers. (You may have heard of Docker — modern Docker *uses* containerd underneath. We skip Docker's extra layer to save memory.)
-- `faasd` = the **driver** that tells that engine "start this function now, stop it when idle."
+- `containerd` = the **engine** that runs containers. (You may have heard of Docker — modern Docker *uses* containerd underneath. k3s bundles its own containerd, so there's nothing extra to install.)
+- k3s = the **driver** that schedules containers onto the node and keeps the requested number running (restarting them if they crash).
 
-**The beginner takeaway:** every app ("function") is a small package. faasd wakes it up when a request arrives and puts it back to sleep when requests stop. Sleeping apps cost nothing.
+**The beginner takeaway:** every app is a small package. k3s keeps it running and replaces it automatically if it dies — the "self-healing" a container orchestrator gives us for free.
 
 ---
 
@@ -81,20 +81,20 @@ The original goal said "Kubernetes." Kubernetes is wonderful — but it's a *big
 1. You `git push` to **GitHub**.
 2. GitHub triggers **Actions**, which builds your code on GitHub's machines (nothing runs on your 8 GB box).
 3. The built "image" is stored in **GHCR**.
-4. Your server **pulls** the new image and uses `faas-cli` to deploy it to faasd.
+4. Your server **pulls** the new image and uses `kubectl apply` to deploy it into k3s.
 
 **The beginner takeaway:** GitHub is the *off-site factory*. Push code → it builds → the server collects the result and deploys it. The clever bit: because your server is "closed," it reaches **out** to GitHub — GitHub never reaches **in**.
 
-> `faas-cli` (`07-faas-cli.md`) is the remote control that puts the pulled image to work — there's no GitOps tool, so this pull-then-deploy is how code actually lands on the server.
+> `kubectl` (`07-kubectl.md`) is the remote control that puts the pulled image to work — the server does `kubectl apply` to declare what it wants, and k3s makes it so. That pull-then-apply is how code actually lands on the server.
 
 ---
 
-## Decision 6 — Reachable but safe: Caddy + Cloudflare Tunnel + firewall
+## Decision 6 — Reachable but safe: Traefik + Cloudflare Tunnel + firewall
 
 This is where the "closed and protected" goal lives, and it has a few cooperating pieces. Let's untangle them, because they do **different** jobs and beginners often confuse them.
 
-**a) Caddy — the front door (with HTTPS).**
-Caddy is a *reverse proxy*: it receives web requests and forwards them to the right app, automatically handling encryption (HTTPS). One clean entry point for everything. (Note: Caddy is added *after* local testing — see the task order.)
+**a) Traefik — the front door (with HTTPS).**
+Traefik is a *reverse proxy*: it receives web requests and forwards them to the right app, automatically handling encryption (HTTPS). It's bundled with k3s as its built-in ingress controller, so there's one clean entry point for everything.
 
 **b) Cloudflare Tunnel (cloudflared) — expose an app publicly, with zero open ports.**
 If you want an app visible on the internet under your own domain, you don't open a port (dangerous). Instead, the server reaches **out** to Cloudflare, creating a private tunnel. Public visitors hit Cloudflare; Cloudflare relays it over that pre-made tunnel to your server. Your house never opens its door. (This is the *last* thing added — only after apps run locally.)
@@ -103,13 +103,13 @@ If you want an app visible on the internet under your own domain, you don't open
 The base rule at the host level: deny everything coming in, and only allow a short list of things going out.
 
 **The beginner takeaway — three "doors", don't mix them up:**
-- **Caddy** = routes traffic *inside* the house.
+- **Traefik** = routes traffic *inside* the house.
 - **Cloudflare Tunnel** = lets the *public* reach a chosen app (outbound-only, safe) — hardened with Cloudflare Access so only *you* get through.
 - **Firewall** = locks all the other doors.
 
 > **No VPN here.** Admin access is **LAN-only** (SSH over your home network). Since you don't administer the box away from home, there's no Tailscale/WireGuard — the Cloudflare Tunnel is the *only* tunnel, and it's for *public app* exposure, not for admin.
 
-Read `11-caddy.md`, `12-cloudflared.md`, and `15-ufw-nftables.md` — and watch how each one answers a different question.
+Read `12-cloudflared.md` and `15-ufw-nftables.md` — and watch how each one answers a different question.
 
 ---
 
@@ -124,21 +124,21 @@ Two tools protect you from two different disasters.
 
 ---
 
-## Decision 8 — Your Mac (the control machine): toolchain + Ansible + faas-cli
+## Decision 8 — Your Mac (the control machine): toolchain + Ansible + kubectl
 
 A few tools don't run on the server at all — they run on **your Mac** to *drive* the server:
 
-- **`scripts/mac/install-toolchain.sh`** installs your client tools (ansible, pgcli, faas-cli, sops, age) via Homebrew/pipx — one command, reproducible.
+- **`scripts/mac/install-toolchain.sh`** installs your client tools (ansible, kubectl, pgcli, age, sops) via Homebrew/pipx — one command, reproducible.
 - **Ansible** configures the server from code (install packages, create users, set up services) — reproducibly. Reinstall the box and one command rebuilds it.
-- **faas-cli** deploys your functions.
+- **kubectl** deploys and manages your workloads.
 
-**The beginner takeaway:** the server runs *services*; your Mac runs *tools that manage them*. The install script is the toolbox, `Ansible` is the recipe book, `faas-cli` is the remote control.
+**The beginner takeaway:** the server runs *services*; your Mac runs *tools that manage them*. The install script is the toolbox, `Ansible` is the recipe book, `kubectl` is the remote control.
 
 ---
 
 ## The whole picture, in one paragraph
 
-Ubuntu + systemd is the **foundation**. Ansible configures it from code, and `scripts/mac/install-toolchain.sh` keeps your client tools installed. On top, faasd + containerd run **functions that scale to zero** — the memory-saving heart of the project. Postgres is the durable store, fed by Vector for logs and metrics. GitHub + Actions build and store your code, the server pulls it and faas-cli deploys — **push-to-deploy**, with no CI running on the box. Caddy + Cloudflare Tunnel expose apps safely (added last, hardened with Cloudflare Access), while ufw/nftables keeps the box **closed** and admin is **LAN-only**. restic backs it up off-box (optional), and sops/age keeps secrets out of Git.
+Ubuntu + systemd is the **foundation**. Ansible configures it from code, and `scripts/mac/install-toolchain.sh` keeps your client tools installed. On top, k3s + containerd run your **workloads as containers**, self-healing if they crash — the orchestration heart of the project (it doesn't scale to zero natively; that's a deferred optional extra via Knative/KEDA). Postgres is the durable store, fed by Vector for logs and metrics. GitHub + Actions build and store your code, the server pulls it and `kubectl apply` deploys — **push-to-deploy**, with no CI running on the box. Traefik (bundled with k3s) + Cloudflare Tunnel expose apps safely (added last, hardened with Cloudflare Access), while ufw/nftables keeps the box **closed** and admin is **LAN-only**. restic backs it up off-box (optional), and sops/age keeps secrets out of Git.
 
 **Read that paragraph twice.** Once it makes sense, you understand the whole architecture.
 
@@ -152,15 +152,15 @@ Ubuntu + systemd is the **foundation**. Ansible configures it from code, and `sc
 graph TD
     subgraph MAC["Your Mac (control machine)"]
         BREW[install-toolchain.sh]
-        CLI[faas-cli]
+        CLI[kubectl]
         ANS[Ansible]
         SOPS[sops + age]
     end
     subgraph SRV["linux-server (Ubuntu)"]
         SD[systemd]
-        FAASD[faasd]
+        K3S[k3s]
         CTR[containerd]
-        CAD[Caddy]
+        TRF[Traefik]
         CFD[cloudflared]
         PG[Postgres]
         VEC[Vector]
@@ -171,13 +171,13 @@ graph TD
     BREW -->|installs| ANS
     ANS -->|SSH, configures| SD
     SOPS -->|encrypts secrets for| ANS
-    SD -->|runs| FAASD
-    SD -->|runs| GIT
+    SD -->|runs| K3S
     SD -->|runs| PG
     SD -->|runs| VEC
     SD -->|runs| CFD
-    SD -->|runs| CAD
-    CLI -->|deploys functions| FAASD
+    K3S -->|bundles| CTR
+    K3S -->|bundles| TRF
+    CLI -->|kubectl apply| K3S
 ```
 
 ### The main loop — push code, get a running app
@@ -188,16 +188,16 @@ graph LR
     GH -->|trigger| ACT[GitHub Actions]
     ACT -->|build + push image| GHCR[GHCR]
     Server[Server pulls image] --> GHCR
-    Server -->|faas-cli deploy| FAASD[faasd]
-    FAASD -->|pull image| CTR[containerd]
-    CTR -->|run| FN[Function]
+    Server -->|kubectl apply| K3S[k3s]
+    K3S -->|pull image| CTR[containerd]
+    CTR -->|run| POD[Pod / app]
 ```
 
 ### Logs & metrics
 
 ```mermaid
 graph LR
-    FN[Functions] -->|logs| VEC[Vector]
+    POD[Pods / apps] -->|logs| VEC[Vector]
     SD[systemd journal] -->|logs| VEC
     VEC -->|write| PG[Postgres]
     PG -->|retention| Free[Keeps disk from filling]
@@ -209,8 +209,8 @@ graph LR
 graph LR
     Pub[Internet visitor] --> CDN[Cloudflare edge]
     CDN -->|tunnel| CFD[cloudflared]
-    CFD --> CAD[Caddy]
-    CAD --> FAASD[faasd]
+    CFD --> TRF[Traefik]
+    TRF --> K3S[k3s]
 ```
 
 ### Backups & admin access
@@ -233,8 +233,8 @@ graph LR
 | 03 | Toolchain | `tools/03-toolchain.md` | Installs your client tools (Homebrew/pipx) |
 | 04 | Ansible | `tools/04-ansible.md` | Provisions the server from code |
 | 05 | containerd | `tools/05-containerd.md` | Runs containers (no Docker) |
-| 06 | faasd | `tools/06-faasd.md` | Runs functions, scales to zero |
-| 07 | faas-cli | `tools/07-faas-cli.md` | Deploys functions |
+| 06 | Kubernetes (k3s) | `tools/06-kubernetes.md` | Runs your workloads as containers |
+| 07 | kubectl | `tools/07-kubectl.md` | Deploys and manages workloads |
 | 08 | Postgres | `tools/08-postgres.md` | Stores app data + logs |
 | 09 | Vector | `tools/09-vector.md` | Ships logs/metrics to Postgres |
 | 10 | GitHub Actions | `tools/10-github-actions.md` | Git + hosted CI/CD + registry |
