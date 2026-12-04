@@ -1,0 +1,108 @@
+---
+# Pull-based deploys (TASKS.md Phase 5). GitHub can't reach the closed LAN, so
+# the server pulls: a timer runs `git pull` + `kubectl apply -R -f k8s/apps`
+# as an unprivileged 'deployer' user whose kubeconfig only reaches 'apps'.
+
+- name: git
+  ansible.builtin.apt:
+    name: git
+    state: present
+
+- name: deployer system user (no sudo, no login shell)
+  ansible.builtin.user:
+    name: deployer
+    system: true
+    home: /var/lib/deployer
+    create_home: true
+    shell: /usr/sbin/nologin
+  register: deployer_user
+
+- name: Namespace 'apps' + deployer ServiceAccount/Role (apps-only RBAC)
+  ansible.builtin.copy:
+    src: rbac.yaml
+    dest: /etc/rancher/deployer-rbac.yaml
+    mode: "0644"
+  register: deployer_rbac
+
+- name: Apply the RBAC
+  ansible.builtin.command: k3s kubectl apply -f /etc/rancher/deployer-rbac.yaml
+  when: deployer_rbac.changed
+
+- name: Read the deployer token (filled in async by k8s)
+  ansible.builtin.command: k3s kubectl -n apps get secret deployer-token -o jsonpath={.data.token}
+  register: deployer_token
+  until: deployer_token.stdout | length > 0
+  retries: 10
+  delay: 3
+  changed_when: false
+  no_log: true
+  check_mode: false
+  when: not (ansible_check_mode and deployer_rbac.changed)   # dry run before first apply: token not there yet
+
+- name: Read the cluster CA
+  ansible.builtin.command: k3s kubectl config view --raw -o jsonpath={.clusters[0].cluster.certificate-authority-data}
+  register: deployer_ca
+  changed_when: false
+  check_mode: false
+  when: not (ansible_check_mode and deployer_rbac.changed)   # dry run before first apply: token not there yet
+
+- name: ~/.kube for deployer
+  ansible.builtin.file:
+    path: /var/lib/deployer/.kube
+    state: directory
+    owner: deployer
+    group: deployer
+    mode: "0700"
+
+- name: deployer kubeconfig
+  ansible.builtin.template:
+    src: kubeconfig.j2
+    dest: /var/lib/deployer/.kube/config
+    owner: deployer
+    group: deployer
+    mode: "0600"
+  no_log: true
+  when: not (ansible_check_mode and deployer_rbac.changed)   # dry run before first apply: token not there yet
+
+- name: Clone this repo (public, read-only — no credentials)
+  ansible.builtin.git:
+    repo: "{{ deploy_repo }}"
+    dest: /var/lib/deployer/repo
+    update: false   # the timer pulls
+  become_user: deployer
+  when: not (ansible_check_mode and deployer_user.changed)   # dry run before first apply: user not there yet
+
+- name: Deploy service + timer (every 2 min)
+  ansible.builtin.copy:
+    dest: "/etc/systemd/system/deployer.{{ item.ext }}"
+    mode: "0644"
+    content: "{{ item.content }}"
+  loop:
+    - ext: service
+      content: |
+        [Unit]
+        Description=Pull {{ deploy_repo }} and apply k8s/apps
+        After=network-online.target k3s.service
+        [Service]
+        Type=oneshot
+        User=deployer
+        WorkingDirectory=/var/lib/deployer/repo
+        Environment=KUBECONFIG=/var/lib/deployer/.kube/config
+        ExecStart=/usr/bin/git pull -q --ff-only
+        ExecStart=/usr/local/bin/kubectl apply -R -f k8s/apps
+    - ext: timer
+      content: |
+        [Unit]
+        Description=Pull-based deploy every 2 minutes
+        [Timer]
+        OnBootSec=1min
+        OnUnitActiveSec=2min
+        [Install]
+        WantedBy=timers.target
+
+- name: Enable the deploy timer
+  ansible.builtin.systemd:
+    name: deployer.timer
+    enabled: true
+    state: started
+    daemon_reload: true

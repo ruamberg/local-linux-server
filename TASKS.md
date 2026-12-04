@@ -192,19 +192,38 @@ kubectl get httpscaledobjects   # confirm it's created
 
 ---
 
-## Phase 5 — Git + CI/CD (react to Git pushes) `[ ]`
+## Phase 5 — Git + CI/CD (react to Git pushes) `[-]`
 
-- Function source = **public** GitHub repos (free unlimited hosted runners).
-- This infra repo = **private**.
-- GitHub Actions builds images → pushes to **GHCR** (runs on GitHub, not the server).
-- The **server pulls** + deploys (pull-based, because GitHub can't reach a closed box).
+**Decision (2026-12-04):** this repo is **public** and stays public, so **no self-hosted runner** (a fork PR could run code on the server). Deploys are **pull-based**:
 
-⚠️ **Decision needed — *how* the server pulls.** Proposed (simplest, zero idle RAM):
+```
+push to main (functions/hello/**)
+  └─► GitHub Actions (hosted): build image → ghcr.io/ruamberg/hello:<sha>
+        └─► bot commit: k8s/apps/hello/deployment.yaml image → <sha>
+              └─► server: deployer.timer (every 2 min) → git pull + kubectl apply -R -f k8s/apps
+```
 
-1. Function repo's Action builds + pushes `ghcr.io/<user>/<fn>:<git-sha>`, then commits the new tag into this infra repo's `k8s/<fn>/` (needs a fine-grained token scoped to this repo only).
-2. On the server, a **systemd timer** (every ~2 min) runs `git pull` on the infra repo and `kubectl apply -k k8s/`.
+| Piece | Where |
+|---|---|
+| Function code | `functions/hello/` (Go, scratch image, non-root) |
+| Workflow | `.github/workflows/hello.yml` |
+| Manifests | `k8s/apps/hello/` (Deployment, Service, Ingress `/hello`) in namespace `apps` |
+| Server side | Ansible role `deployer`: system user `deployer` (no sudo), kubeconfig limited to namespace `apps` via RBAC, `deployer.timer` |
 
-Alternative: a **self-hosted Actions runner** on the server, registered **only to this private repo** (~100 MB resident, outbound long-poll). **Never** attach a self-hosted runner to the public repos — fork PRs would run code on your server.
+```sh
+# after a push: watch the build, then (≤2 min later) the rollout
+kubectl -n apps get pods -w
+curl http://192.168.178.100/hello          # -> hello world
+
+# on the server — deploy logs
+journalctl -u deployer -n 20
+```
+
+> **GHCR package must be public** (the server pulls without credentials). After the first build: GitHub → your profile → Packages → `hello` → Package settings → Change visibility → Public.
+>
+> **Your local `main` falls behind** after each build (the bot commits the tag) — `git pull` before your next push.
+>
+> **Adding a function:** copy `functions/hello` + `k8s/apps/hello` + the workflow, rename. The deployer applies everything under `k8s/apps/` (namespace `apps` only).
 
 ---
 

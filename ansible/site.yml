@@ -12,6 +12,7 @@
     - { role: base, tags: base }               # ssh, timezone, ntp, lid, journald, unattended-upgrades
     - { role: network, tags: network }         # ufw inbound-only + k3s rules, systemd-resolved
     - { role: k3s, tags: k3s }                 # single-node k3s (KEDA: scripts/server/install-keda.sh)
+    - { role: deployer, tags: deployer }       # pull-based deploys: git pull + kubectl apply k8s/apps every 2 min
     - { role: postgres, tags: postgres }       # postgres via systemd (stub)
     - { role: vector, tags: vector }           # logs/metrics shipper -> postgres (stub)
     - { role: cloudflared, tags: cloudflared } # cloudflare tunnel (stub, Phase 9)

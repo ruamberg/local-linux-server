@@ -35,7 +35,9 @@ Three roles, mirroring the old self-hosted design but *outside* the server:
 Because GitHub is **external**, it can't reach your *closed* server directly. So deployment is **pull-based**, not push-based:
 
 - GitHub Actions builds the image and pushes it to GHCR (nothing needs to reach *in*).
-- Your server then **pulls** the new image and rolls it out — triggered by a small outbound poller (or a GHCR webhook over an outbound connection) that runs `kubectl apply` / `kubectl rollout restart` when a new image tag appears (see `07-kubectl.md`).
+- The workflow then **commits the new image tag** into `k8s/apps/<fn>/deployment.yaml`.
+- Your server **pulls**: `deployer.timer` runs `git pull` + `kubectl apply -R -f k8s/apps` every 2 minutes, so k3s rolls out the new image (see `07-kubectl.md`).
+- **No self-hosted runner:** this repo is public, and a runner on a public repo lets a fork PR run code on your server.
 
 This matters for the "closed network" goal: the server only ever makes **outbound** connections to GitHub/GHCR.
 
@@ -52,7 +54,7 @@ Switching from self-hosted Gitea to GitHub:
 - **Frees server RAM** — no Gitea process and no CI runners living on your 8 GB box.
 - **Removes a single point of failure** — the code and CI live on GitHub's redundant infrastructure, not your one laptop.
 - **Costs you platform lock-in** — you now depend on a third-party SaaS (GitHub), and builds/deploys need outbound internet to GitHub/GHCR.
-- **Public code is visible** — you trade *privacy* of your function source for *free unlimited CI*. Anything sensitive (secrets, this infra/deploy repo) stays **private**; only throwaway function code goes public.
+- **Public code is visible** — you trade *privacy* of your function source for *free unlimited CI*. This infra repo is public too, so **secrets never go in Git** (sops/age-encrypted at most); the server pulls it without credentials.
 
 ## Note (source of truth)
 

@@ -49,7 +49,7 @@ This repo is the **single source of truth** for the server: shell scripts, Ansib
 | Ingress / routing | **Traefik** (bundled with k3s) | Native K8s ingress; no separate Caddy |
 | Public exposure | **Cloudflare Tunnel** (`cloudflared`) | Public domain exposure with zero inbound ports; CF origin protection |
 | Container registry | **GitHub Container Registry (GHCR)** | External registry; k3s/containerd pull images from it |
-| Deploy trigger | **server pulls from GitHub** (`kubectl apply` / `rollout` via outbound) | GitHub can't reach a closed box, so the server reaches out to deploy |
+| Deploy trigger | **server pulls from GitHub**: `deployer.timer` runs `git pull` + `kubectl apply -R -f k8s/apps` every 2 min | GitHub can't reach a closed box, and the repo is public (no self-hosted runner), so the server reaches out to deploy |
 | Observability | **Only if RAM allows** — otherwise `journalctl` + `kubectl logs` + Postgres metrics | Keep 8 GB free for workloads |
 | Backup | **restic** → spare USB disk / offsite | Real DR, off-box — optional, set up at the end |
 | Storage | **local-path-provisioner** (k3s default) + local disk | No distributed storage on a single disk |

@@ -18,7 +18,7 @@ Turn a **MacBook Pro 13" 2017 (A1708 / EMC 3164 / `MacBookPro14,1`)**, 8 GB RAM 
 
 - **Kubernetes (k3s) is the runtime.** Single-node k3s (bundles containerd + flannel CNI + Traefik ingress). Chosen **deliberately to follow industry standard**, overriding the earlier lean-RAM concern — the ~300-500 MB control-plane cost is now an *accepted tradeoff*. (faasd was tried and abandoned: it proved unstable on this host — dead install URL, containerd "text file busy", CNI flapping — with zero functions deployed.)
 - **Git/CI/CD is GitHub, not self-hosted Gitea.** GitHub + GitHub Actions (hosted) + GitHub Container Registry (GHCR). Deployment is **pull-based** (server pulls image from GHCR, then `kubectl apply`/`rollout`) because GitHub can't reach a closed box.
-  - **Function/app repos are public** (deliberate): free + unlimited hosted runners. The **infra/deploy repo stays private** (holds config + encrypted secrets).
+  - **Function/app repos are public** (deliberate): free + unlimited hosted runners. **This infra repo (`ruamberg/local-linux-server`) is also PUBLIC** — user chose (2026-12-04) to keep it public. So: never commit secrets, and **no self-hosted runner** (fork PRs could run code on the server).
   - Cost: $0 for personal use; watch ~$12/mo Actions compute (private) and 500 MB GHCR storage.
 - **Postgres** = bare `postgres` via systemd (no CNPG operator for now). Used for app data **and** logs/metrics.
 - **Vector** ships logs/metrics → Postgres (kept, with **short retention**).
@@ -60,7 +60,7 @@ These happened during the real install — document them so the next run (or a r
 - **LUKS** was explicitly skipped (no auto-unlock on pre-T2; breaks unattended reboot).
 - **Screen-blank automation** was attempted and reverted (udev lid match didn't fire); manual brightness via `scripts/server/brightness.sh` works.
 - **Static vs DHCP-reserved IP** — leaning router reservation over static-in-netplan (safer, no collisions).
-- **CI/CD pull mechanism** undecided (TASKS Phase 5): proposed systemd timer `git pull && kubectl apply -k`, alt. self-hosted runner on the private repo only.
+- **CI/CD (Phase 5) decided 2026-12-04:** hosted Actions builds `functions/<fn>` → GHCR + bot-commits the image tag into `k8s/apps/<fn>/`; server `deployer.timer` (Ansible role `deployer`, user `deployer`, kubeconfig RBAC-limited to namespace `apps`) pulls + `kubectl apply -R -f k8s/apps` every 2 min. GHCR packages must be public (no pull secret).
 - **KEDA** not installed yet; its ~300 MB baseline only pays off with many idle functions — install with the first real function.
 
 ## 7. Repo files (current)
